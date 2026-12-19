@@ -247,27 +247,37 @@ export default function OwnerDashboardPage({ navigate }) {
   const pendingPaymentTables = tables.filter((t) => t.hasPendingPay);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6">
+    <div className="mx-auto max-w-7xl overflow-x-hidden px-3 py-4 sm:px-4 sm:py-6">
       {toast && (
-        <div className="no-print fixed right-4 top-16 z-50 rounded-2xl border border-[#2EC492]/40 bg-[#15251E] px-4 py-3 text-xs font-bold text-[#7CF2C6] shadow-xl">
+        <div className="no-print pointer-events-none fixed bottom-4 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl border border-[#2EC492]/40 bg-[#15251E]/95 px-4 py-2.5 text-center text-xs font-bold text-[#7CF2C6] shadow-2xl backdrop-blur-md sm:bottom-auto sm:left-auto sm:right-4 sm:top-16 sm:w-auto sm:translate-x-0">
           {toast}
         </div>
       )}
 
       {/* Owner Header */}
-      <div className="no-print rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="no-print rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 shadow-xl sm:rounded-3xl sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#F5A623]">
-              07 · OWNER COMMAND CENTER
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
+                07 · OWNER COMMAND CENTER
+              </div>
+              <button
+                onClick={loadAll}
+                className="flex items-center gap-1 rounded-full border border-[#2E2923] bg-[#13110E] px-2.5 py-1 text-[11px] font-bold text-[#C9C0B5] sm:hidden"
+              >
+                <RefreshCw className="h-3 w-3" /> Sync
+              </button>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            <h1 className="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
               Owner dashboard{' '}
-              <span className="text-[#F5A623]">· You run it from one screen.</span>
+              <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
+                · You run it from one screen.
+              </span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="hidden items-center gap-2.5 sm:flex">
             <button
               onClick={loadAll}
               className="flex items-center gap-1.5 rounded-full border border-[#2E2923] bg-[#13110E] px-3.5 py-2 text-xs font-bold text-[#C9C0B5] hover:border-[#F5A623]/50"
@@ -281,13 +291,13 @@ export default function OwnerDashboardPage({ navigate }) {
           </div>
         </div>
 
-        {/* Sub-Navigation Pills */}
-        <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto pb-1">
+        {/* Sub-Navigation Pills (wrap cleanly on mobile so all 5 tabs are visible) */}
+        <div className="mt-3.5 flex flex-wrap gap-1.5 sm:mt-4 sm:gap-2">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${
+              className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition sm:px-4 sm:py-2 sm:text-xs ${
                 tab === t.id
                   ? 'bg-[#F5A623] text-[#141210]'
                   : 'border border-[#2E2923] bg-[#13110E] text-[#BDB4A8] hover:border-[#F5A623]/40'
@@ -312,16 +322,16 @@ export default function OwnerDashboardPage({ navigate }) {
                 {pendingWaiterCalls.map((call) => (
                   <div
                     key={call.id}
-                    className="flex items-center justify-between rounded-xl bg-[#16130E] px-3 py-2 text-xs"
+                    className="flex flex-col gap-2 rounded-xl bg-[#16130E] px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-extrabold text-white">{call.table_code}</span>
                       <span className="mx-2 text-[#7D7469]">·</span>
                       <span className="text-[#E6DFD5]">{call.reason}</span>
                     </div>
                     <button
                       onClick={() => handleAttendWaiter(call.id)}
-                      className="rounded-full bg-[#2EC492] px-3 py-1 font-extrabold text-[#0E1713]"
+                      className="w-full shrink-0 rounded-full bg-[#2EC492] px-3 py-1.5 font-extrabold text-[#0E1713] sm:w-auto sm:py-1"
                     >
                       Mark Attended ✓
                     </button>
@@ -341,9 +351,9 @@ export default function OwnerDashboardPage({ navigate }) {
                 {pendingPaymentTables.map((tb) => (
                   <div
                     key={tb.code}
-                    className="flex items-center justify-between rounded-xl bg-[#0F1914] px-3 py-2 text-xs"
+                    className="flex flex-col gap-2 rounded-xl bg-[#0F1914] px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-extrabold text-white">{tb.label}</span>
                       <span className="mx-2 text-[#7D7469]">·</span>
                       <span className="font-bold text-[#F5A623]">
@@ -355,7 +365,7 @@ export default function OwnerDashboardPage({ navigate }) {
                     </div>
                     <button
                       onClick={() => handleConfirmPayment(tb.code)}
-                      className="rounded-full bg-[#2EC492] px-3 py-1 font-extrabold text-[#0E1713]"
+                      className="w-full shrink-0 rounded-full bg-[#2EC492] px-3 py-1.5 font-extrabold text-[#0E1713] sm:w-auto sm:py-1"
                     >
                       Confirm Paid ✓
                     </button>
@@ -371,62 +381,62 @@ export default function OwnerDashboardPage({ navigate }) {
       {tab === 'overview' && (
         <div className="mt-6 space-y-6">
           {/* Signature 4 KPI Cards matching Screenshot 11 */}
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-              <div className="text-4xl font-black text-[#F5A623]">{kpis.ordersToday}</div>
-              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Orders today</div>
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
+              <div className="text-2xl font-black text-[#F5A623] sm:text-4xl">{kpis.ordersToday}</div>
+              <div className="mt-1 text-xs font-semibold text-[#9E9589] sm:mt-2 sm:text-sm">Orders today</div>
             </div>
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-              <div className="text-4xl font-black text-white">{kpis.tablesBusy}</div>
-              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Tables busy</div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
+              <div className="text-2xl font-black text-white sm:text-4xl">{kpis.tablesBusy}</div>
+              <div className="mt-1 text-xs font-semibold text-[#9E9589] sm:mt-2 sm:text-sm">Tables busy</div>
             </div>
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-              <div className="text-4xl font-black text-white">{kpis.staffOnShift}</div>
-              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Staff on shift</div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
+              <div className="text-2xl font-black text-white sm:text-4xl">{kpis.staffOnShift}</div>
+              <div className="mt-1 text-xs font-semibold text-[#9E9589] sm:mt-2 sm:text-sm">Staff on shift</div>
             </div>
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-              <div className="text-4xl font-black text-white">{kpis.menuItemsCount}</div>
-              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Menu items</div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
+              <div className="text-2xl font-black text-white sm:text-4xl">{kpis.menuItemsCount}</div>
+              <div className="mt-1 text-xs font-semibold text-[#9E9589] sm:mt-2 sm:text-sm">Menu items</div>
             </div>
           </div>
 
           {/* Revenue Breakdown Strip */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
-              <div className="text-xs font-semibold text-[#9E9589]">Today&apos;s Total Sales</div>
-              <div className="mt-1 text-2xl font-black text-[#2EC492]">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+            <div className="col-span-2 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:col-span-1 sm:p-4">
+              <div className="text-[11px] font-semibold text-[#9E9589] sm:text-xs">Today&apos;s Total Sales</div>
+              <div className="mt-1 text-xl font-black text-[#2EC492] sm:text-2xl">
                 {formatMoney(kpis.todayRevenue, currency)}
               </div>
             </div>
-            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
-              <div className="text-xs font-semibold text-[#9E9589]">Online Paid / Cash Paid</div>
-              <div className="mt-1 text-lg font-extrabold text-white">
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:p-4">
+              <div className="text-[11px] font-semibold text-[#9E9589] sm:text-xs">Online / Cash Paid</div>
+              <div className="mt-1 text-sm font-extrabold text-white sm:text-lg">
                 {formatMoney(kpis.onlineRevenue, currency)}{' '}
                 <span className="text-xs text-[#7D7469]">/</span>{' '}
                 {formatMoney(kpis.cashRevenue, currency)}
               </div>
             </div>
-            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
-              <div className="text-xs font-semibold text-[#9E9589]">Average Order Value</div>
-              <div className="mt-1 text-2xl font-black text-[#F5A623]">
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:p-4">
+              <div className="text-[11px] font-semibold text-[#9E9589] sm:text-xs">Avg Order Value</div>
+              <div className="mt-1 text-lg font-black text-[#F5A623] sm:text-2xl">
                 {formatMoney(kpis.avgOrder, currency)}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
             {/* WhatsApp Alerts & Daily Sales Report matching Screenshot 13 */}
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <h2 className="text-base font-extrabold text-white">WhatsApp alerts</h2>
-                  <p className="text-xs text-[#9E9589]">
-                    Live new orders, low stock &amp; daily sales report to {settingsForm.owner_whatsapp}
+                  <p className="truncate text-xs text-[#9E9589]">
+                    Live orders, stock &amp; daily report → {settingsForm.owner_whatsapp}
                   </p>
                 </div>
                 <button
                   onClick={() => handleSendDailyReport(true)}
-                  className="flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-extrabold text-[#081F11] shadow-md transition hover:bg-[#38E378]"
+                  className="flex w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2.5 text-xs font-extrabold text-[#081F11] shadow-md transition hover:bg-[#38E378] sm:w-auto sm:py-2"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Send Daily Report
@@ -497,7 +507,7 @@ export default function OwnerDashboardPage({ navigate }) {
               </div>
 
               {/* Live Alert Feed */}
-              <div className="mt-4 max-h-72 space-y-2.5 overflow-y-auto pr-1">
+              <div className="mt-4 space-y-2.5 lg:max-h-72 lg:overflow-y-auto lg:pr-1">
                 {whatsappLogs.map((log) => (
                   <div
                     key={log.id}
@@ -538,23 +548,23 @@ export default function OwnerDashboardPage({ navigate }) {
             </div>
 
             {/* Quick Menu & Stock Control Preview matching Screenshot 12 */}
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
               <div className="flex items-center justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-base font-extrabold text-white">Menu &amp; stock control</h2>
                   <p className="text-xs text-[#9E9589]">
-                    Instant live toggle syncs directly with customer table menus
+                    Instant live toggle syncs with customer menus
                   </p>
                 </div>
                 <button
                   onClick={() => setTab('menu')}
-                  className="text-xs font-bold text-[#F5A623] hover:underline"
+                  className="shrink-0 text-xs font-bold text-[#F5A623] hover:underline"
                 >
                   Manage All →
                 </button>
               </div>
 
-              <div className="mt-4 max-h-[430px] space-y-2.5 overflow-y-auto pr-1">
+              <div className="mt-4 space-y-2.5 lg:max-h-[430px] lg:overflow-y-auto lg:pr-1">
                 {menu.slice(0, 8).map((item) => (
                   <div
                     key={item.id}
@@ -700,75 +710,34 @@ export default function OwnerDashboardPage({ navigate }) {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4"
+                  className="flex flex-col gap-3 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4"
                 >
-                  <div className="flex min-w-[220px] flex-1 items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#24201B] text-2xl">
-                      {item.emoji}
-                    </span>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`h-2.5 w-2.5 rounded-full ${
-                            item.is_veg ? 'bg-[#2EC492]' : 'bg-[#F47238]'
-                          }`}
-                        />
-                        <span className="text-sm font-extrabold text-white">{item.name}</span>
-                        <span className="rounded-full bg-[#24201B] px-2 py-0.5 text-[10px] font-semibold text-[#9E9589]">
-                          {item.category}
-                        </span>
+                  <div className="flex items-center justify-between gap-3 sm:flex-1">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#24201B] text-xl sm:h-11 sm:w-11 sm:text-2xl">
+                        {item.emoji}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                              item.is_veg ? 'bg-[#2EC492]' : 'bg-[#F47238]'
+                            }`}
+                          />
+                          <span className="truncate text-sm font-extrabold text-white">{item.name}</span>
+                          <span className="rounded-full bg-[#24201B] px-2 py-0.5 text-[10px] font-semibold text-[#9E9589]">
+                            {item.category}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-[#9E9589]">{item.description}</p>
                       </div>
-                      <p className="mt-0.5 text-xs text-[#9E9589]">{item.description}</p>
                     </div>
-                  </div>
 
-                  {/* Price Editor */}
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-[#9E9589]">{currency}</span>
-                    <input
-                      type="number"
-                      defaultValue={item.price}
-                      onBlur={(e) => handlePriceUpdate(item, e.target.value)}
-                      className="w-20 rounded-xl border border-[#2E2923] bg-[#13110E] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#F5A623] focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Stock Counter Controls */}
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-xs font-bold ${
-                        item.stock_count === 0
-                          ? 'text-red-400'
-                          : low
-                          ? 'text-[#F5A623]'
-                          : 'text-[#9E9589]'
-                      }`}
-                    >
-                      {low && <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />}
-                      Stock:
-                    </span>
-                    <button
-                      onClick={() => handleStockAdjust(item, -1)}
-                      className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
-                    >
-                      -
-                    </button>
-                    <span className="min-w-7 text-center font-mono text-xs font-extrabold text-white">
-                      {item.stock_count}
-                    </span>
-                    <button
-                      onClick={() => handleStockAdjust(item, 1)}
-                      className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
-                    >
-                      +
-                    </button>
-                  </div>
-
-                  {/* In Stock Switch + Delete */}
-                  <div className="flex items-center gap-3">
+                    {/* In Stock Switch visible top-right on mobile */}
                     <button
                       onClick={() => handleToggleStock(item)}
-                      className={`relative h-7 w-13 rounded-full transition-colors ${
+                      aria-label={`Toggle stock for ${item.name}`}
+                      className={`relative h-7 w-13 shrink-0 rounded-full transition-colors sm:hidden ${
                         item.in_stock ? 'bg-[#2EC492]' : 'bg-[#35302A]'
                       }`}
                     >
@@ -778,13 +747,75 @@ export default function OwnerDashboardPage({ navigate }) {
                         }`}
                       />
                     </button>
-                    <button
-                      onClick={() => handleDeleteDish(item)}
-                      title="Delete item"
-                      className="rounded-xl border border-[#2E2923] p-2 text-[#9E9589] hover:border-red-500/40 hover:text-red-400"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  </div>
+
+                  {/* Bottom controls row on mobile, inline on desktop */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#2E2923]/60 pt-2.5 sm:border-0 sm:pt-0">
+                    {/* Price Editor */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#9E9589]">{currency}</span>
+                      <input
+                        type="number"
+                        defaultValue={item.price}
+                        onBlur={(e) => handlePriceUpdate(item, e.target.value)}
+                        className="w-20 rounded-xl border border-[#2E2923] bg-[#13110E] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#F5A623] focus:outline-none"
+                      />
+                    </div>
+
+                    {/* Stock Counter Controls */}
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`text-xs font-bold ${
+                          item.stock_count === 0
+                            ? 'text-red-400'
+                            : low
+                            ? 'text-[#F5A623]'
+                            : 'text-[#9E9589]'
+                        }`}
+                      >
+                        {low && <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />}
+                        Stock:
+                      </span>
+                      <button
+                        onClick={() => handleStockAdjust(item, -1)}
+                        className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
+                      >
+                        -
+                      </button>
+                      <span className="min-w-7 text-center font-mono text-xs font-extrabold text-white">
+                        {item.stock_count}
+                      </span>
+                      <button
+                        onClick={() => handleStockAdjust(item, 1)}
+                        className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    {/* In Stock Switch (desktop) + Delete */}
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        onClick={() => handleToggleStock(item)}
+                        aria-label={`Toggle stock for ${item.name}`}
+                        className={`relative hidden h-7 w-13 rounded-full transition-colors sm:block ${
+                          item.in_stock ? 'bg-[#2EC492]' : 'bg-[#35302A]'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-all ${
+                            item.in_stock ? 'left-7' : 'left-1'
+                          }`}
+                        />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteDish(item)}
+                        title="Delete item"
+                        className="rounded-xl border border-[#2E2923] p-2 text-[#9E9589] hover:border-red-500/40 hover:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -796,33 +827,33 @@ export default function OwnerDashboardPage({ navigate }) {
       {/* ================= TAB 3: TABLES & UNIQUE QR CODES ================= */}
       {tab === 'tables' && (
         <div className="mt-6 space-y-6">
-          <div className="no-print flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
-            <form onSubmit={handleAddTable} className="flex flex-wrap items-center gap-2.5">
+          <div className="no-print flex flex-col gap-3 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:rounded-3xl sm:p-5">
+            <form onSubmit={handleAddTable} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
               <input
                 type="text"
                 required
                 placeholder="Code (e.g. T09)"
                 value={newTable.code}
                 onChange={(e) => setNewTable((t) => ({ ...t, code: e.target.value }))}
-                className="w-28 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white sm:w-28"
               />
               <input
                 type="text"
                 placeholder="Label (Table 09)"
                 value={newTable.label}
                 onChange={(e) => setNewTable((t) => ({ ...t, label: e.target.value }))}
-                className="w-36 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white sm:w-36"
               />
               <input
                 type="text"
                 placeholder="Zone (Patio)"
                 value={newTable.zone}
                 onChange={(e) => setNewTable((t) => ({ ...t, zone: e.target.value }))}
-                className="w-32 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white sm:w-32"
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#F5A623] px-4 py-2 text-xs font-extrabold text-[#141210]"
+                className="w-full rounded-xl bg-[#F5A623] px-4 py-2 text-xs font-extrabold text-[#141210] sm:w-auto"
               >
                 + Add Table QR
               </button>
@@ -830,7 +861,7 @@ export default function OwnerDashboardPage({ navigate }) {
 
             <button
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-4 py-2 text-xs font-bold text-[#F5A623]"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-4 py-2.5 text-xs font-bold text-[#F5A623] sm:w-auto sm:py-2"
             >
               <Printer className="h-4 w-4" /> Print All Table QR Cards
             </button>
@@ -1047,7 +1078,7 @@ export default function OwnerDashboardPage({ navigate }) {
               value={settingsForm.tagline || ''}
               onChange={(v) => setSettingsForm((s) => ({ ...s, tagline: v }))}
             />
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#9E9589]">Currency</label>
                 <select
@@ -1073,7 +1104,7 @@ export default function OwnerDashboardPage({ navigate }) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 label="Guest WiFi Network"
                 value={settingsForm.wifi_ssid || ''}
@@ -1098,7 +1129,7 @@ export default function OwnerDashboardPage({ navigate }) {
               <QrCode className="h-4 w-4 text-[#F5A623]" /> Owner Payment QR &amp; WhatsApp
             </h2>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 label="Owner UPI ID (for dynamic bill QR)"
                 value={settingsForm.owner_upi_id || ''}
@@ -1113,7 +1144,7 @@ export default function OwnerDashboardPage({ navigate }) {
 
             {/* Optional Custom Payment QR Code Image Upload */}
             <div className="rounded-2xl border border-[#2E2923] bg-[#13110E] p-4">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="text-xs font-bold text-white">
                     Custom Owner Payment QR Image (Optional)
@@ -1122,7 +1153,7 @@ export default function OwnerDashboardPage({ navigate }) {
                     Upload your GPay/PhonePe/Paytm QR photo, or leave blank to auto-generate exact-bill UPI QR.
                   </div>
                 </div>
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-full bg-[#24201B] px-3 py-1.5 text-xs font-bold text-[#F5A623] hover:bg-[#312B24]">
+                <label className="flex w-fit cursor-pointer items-center gap-1.5 rounded-full bg-[#24201B] px-3.5 py-2 text-xs font-bold text-[#F5A623] hover:bg-[#312B24]">
                   <Upload className="h-3.5 w-3.5" />
                   Upload QR
                   <input type="file" accept="image/*" onChange={handleQrImageUpload} className="hidden" />

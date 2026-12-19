@@ -82,9 +82,9 @@ export default function LandingHub({ navigate, runtimeMode }) {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 space-y-12">
+    <div className="mx-auto max-w-6xl space-y-8 overflow-x-hidden px-3 py-5 sm:space-y-12 sm:px-4 sm:py-8">
       {/* Hero Ecosystem Card matching Screenshot 15 */}
-      <section className="rounded-3xl border border-[#2E2923] bg-[#1A1714]/80 p-6 sm:p-10 shadow-2xl">
+      <section className="rounded-2xl border border-[#2E2923] bg-[#1A1714]/80 p-4 shadow-2xl sm:rounded-3xl sm:p-10">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-xl">
             <div className="inline-flex flex-wrap items-center gap-2">
@@ -104,42 +104,44 @@ export default function LandingHub({ navigate, runtimeMode }) {
             <p className="mt-3 text-sm leading-relaxed text-[#B5ABA0]">
               {settings.restaurant_name || 'Amber Hearth Kitchen'} — Scan any table QR code to browse the live menu, place direct orders straight to the kitchen display, track prep live, call a waiter, pay via Owner UPI QR or cash, and share Google reviews.
             </p>
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 onClick={() => navigate('/table/T05')}
-                className="flex items-center gap-2 rounded-full bg-[#F5A623] px-5 py-3 text-xs font-extrabold text-[#141210] shadow-lg shadow-[#F5A623]/25 hover:bg-[#FFB636]"
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F5A623] px-5 py-3 text-xs font-extrabold text-[#141210] shadow-lg shadow-[#F5A623]/25 hover:bg-[#FFB636] sm:w-auto"
               >
                 Open Table 05 Customer App <ArrowRight className="h-4 w-4" />
               </button>
-              <button
-                onClick={() => navigate('/kitchen')}
-                className="flex items-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-5 py-3 text-xs font-bold text-[#F5EFE6] hover:border-[#F47238]/60"
-              >
-                <Flame className="h-4 w-4 text-[#F47238]" /> Kitchen Display
-              </button>
-              <button
-                onClick={() => navigate('/owner')}
-                className="flex items-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-5 py-3 text-xs font-bold text-[#F5EFE6] hover:border-[#2EC492]/60"
-              >
-                <LayoutDashboard className="h-4 w-4 text-[#2EC492]" /> Owner Dashboard
-              </button>
+              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+                <button
+                  onClick={() => navigate('/kitchen')}
+                  className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#F47238]/60 sm:px-5 sm:py-3"
+                >
+                  <Flame className="h-4 w-4 text-[#F47238]" /> Kitchen Display
+                </button>
+                <button
+                  onClick={() => navigate('/owner')}
+                  className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#2EC492]/60 sm:px-5 sm:py-3"
+                >
+                  <LayoutDashboard className="h-4 w-4 text-[#2EC492]" /> Owner Dashboard
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="grid w-full max-w-md grid-cols-2 gap-3">
+          <div className="grid w-full max-w-md grid-cols-2 gap-2.5 sm:gap-3">
             {systemModules.map((mod) => {
               const Icon = mod.icon;
               return (
                 <button
                   key={mod.title}
                   onClick={mod.onClick}
-                  className="flex items-center gap-3 rounded-2xl border border-[#2E2923] bg-[#141210] p-3.5 text-left transition hover:border-[#F5A623]/60 hover:bg-[#1E1A16]"
+                  className="flex items-center gap-2.5 rounded-2xl border border-[#2E2923] bg-[#141210] p-2.5 text-left transition hover:border-[#F5A623]/60 hover:bg-[#1E1A16] sm:gap-3 sm:p-3.5"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#24201B]">
-                    <Icon className={`h-5 w-5 ${mod.color}`} />
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#24201B] sm:h-10 sm:w-10">
+                    <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${mod.color}`} />
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-extrabold text-white">{mod.title}</div>
+                    <div className="truncate text-[11px] font-extrabold text-white sm:text-xs">{mod.title}</div>
                     <div className="truncate text-[10px] text-[#9E9589]">{mod.desc}</div>
                   </div>
                 </button>
@@ -174,19 +176,19 @@ export default function LandingHub({ navigate, runtimeMode }) {
         {loading ? (
           <div className="py-10 text-center text-sm text-[#9E9589]">Loading tables...</div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {tables.map((t) => (
               <button
                 key={t.code}
                 onClick={() => navigate(`/table/${t.code}`)}
-                className="group flex flex-col items-center rounded-3xl border border-[#2E2923] bg-[#1A1714] p-4 text-center transition hover:border-[#F5A623] hover:bg-[#221D18]"
+                className="group flex flex-col items-center rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3 text-center transition hover:border-[#F5A623] hover:bg-[#221D18] sm:rounded-3xl sm:p-4"
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="rounded-full border border-[#F5A623]/50 bg-[#F5A623]/10 px-2.5 py-0.5 text-xs font-extrabold text-[#F5A623]">
+                  <span className="rounded-full border border-[#F5A623]/50 bg-[#F5A623]/10 px-2 py-0.5 text-[11px] font-extrabold text-[#F5A623] sm:px-2.5 sm:text-xs">
                     {t.code}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase sm:text-[10px] ${
                       t.allPaid
                         ? 'bg-[#2EC492]/20 text-[#2EC492]'
                         : t.activeOrdersCount > 0
@@ -199,11 +201,11 @@ export default function LandingHub({ navigate, runtimeMode }) {
                 </div>
 
                 {/* Table Visual + Center QR Code */}
-                <div className="my-3 rounded-2xl bg-[#FFFDF8] p-2.5 shadow-md transition group-hover:scale-105">
+                <div className="my-2.5 rounded-2xl bg-[#FFFDF8] p-2 shadow-md transition group-hover:scale-105 sm:my-3 sm:p-2.5">
                   <QrImage
                     value={t.qrUrl || `${window.location.origin}/table/${t.code}`}
                     alt={`QR ${t.code}`}
-                    className="h-28 w-28 sm:h-32 sm:w-32"
+                    className="h-24 w-24 sm:h-32 sm:w-32"
                   />
                 </div>
 

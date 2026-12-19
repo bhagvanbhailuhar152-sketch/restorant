@@ -120,22 +120,24 @@ export default function KitchenDisplayPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6">
+    <div className="mx-auto max-w-7xl overflow-x-hidden px-3 py-4 sm:px-4 sm:py-6">
       {/* KDS Top Header */}
-      <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 shadow-xl sm:rounded-3xl sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#F5A623]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
               05 · KITCHEN DISPLAY SYSTEM
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            <h1 className="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
               Kitchen display{' '}
-              <span className="text-[#F5A623]">· Straight to the kitchen.</span>
+              <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
+                · Straight to the kitchen.
+              </span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-3 rounded-2xl border border-[#2E2923] bg-[#13110E] px-4 py-2 text-xs font-bold sm:flex">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3">
+            <div className="flex items-center gap-2 rounded-2xl border border-[#2E2923] bg-[#13110E] px-3 py-1.5 text-[11px] font-bold sm:gap-3 sm:px-4 sm:py-2 sm:text-xs">
               <span className="text-[#F5A623]">{columns.newOrders.length} New</span>
               <span className="text-[#3E372F]">•</span>
               <span className="text-[#F47238]">{columns.cookingOrders.length} Cooking</span>
@@ -145,17 +147,17 @@ export default function KitchenDisplayPage() {
 
             <button
               onClick={() => setSoundOn((s) => !s)}
-              className={`flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition sm:px-3.5 sm:py-2 sm:text-xs ${
                 soundOn
                   ? 'border-[#F5A623]/40 bg-[#F5A623]/10 text-[#F5A623]'
                   : 'border-[#2E2923] bg-[#13110E] text-[#7D7469]'
               }`}
             >
-              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              {soundOn ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
               <span>{soundOn ? 'Sound On' : 'Muted'}</span>
             </button>
 
-            <div className="flex items-center gap-1.5 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-3.5 py-2 text-xs font-extrabold text-[#2EC492]">
+            <div className="hidden items-center gap-1.5 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-3.5 py-2 text-xs font-extrabold text-[#2EC492] sm:flex">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#2EC492]" />
               LIVE
             </div>
@@ -199,7 +201,7 @@ export default function KitchenDisplayPage() {
             return (
               <section
                 key={col.key}
-                className="flex min-h-[460px] flex-col rounded-3xl border border-[#2E2923] bg-[#161411] p-4"
+                className="flex min-h-[160px] flex-col rounded-2xl border border-[#2E2923] bg-[#161411] p-3.5 sm:rounded-3xl sm:p-4 lg:min-h-[460px]"
               >
                 {/* Column Header Pill with Icon */}
                 <div className="mb-4 flex items-center justify-between gap-2">
