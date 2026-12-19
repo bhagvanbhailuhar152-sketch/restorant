@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
+  CheckCircle2,
+  Clock,
   CreditCard,
   Flame,
   LayoutDashboard,
+  Lock,
   QrCode,
   Star,
   UtensilsCrossed,
@@ -11,7 +15,7 @@ import {
 import { apiGet, formatMoney, useLiveStream } from '../utils/api';
 import QrImage from '../components/QrImage';
 
-export default function LandingHub({ navigate, runtimeMode }) {
+export default function LandingHub({ navigate, runtimeMode, staffSession }) {
   const [tables, setTables] = useState([]);
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
@@ -28,15 +32,18 @@ export default function LandingHub({ navigate, runtimeMode }) {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, staffSession]);
 
   useLiveStream(() => {
     load();
   });
 
   const currency = settings.currency || 'Rs';
+  const isOwnerLoggedIn = staffSession?.role === 'owner';
+  const isStaffLoggedIn = Boolean(staffSession);
 
-  const systemModules = [
+  // Public landing cards show ONLY customer dining features (never Kitchen Display or Owner Dashboard)
+  const customerFeatures = [
     {
       title: 'QR Code',
       desc: 'Per table QR',
@@ -52,22 +59,22 @@ export default function LandingHub({ navigate, runtimeMode }) {
       onClick: () => navigate('/table/T05'),
     },
     {
-      title: 'Kitchen KDS',
-      desc: 'New · Cook · Ready',
-      icon: Flame,
-      color: 'text-[#F47238]',
-      onClick: () => navigate('/kitchen'),
+      title: 'Live Tracking',
+      desc: 'Order status & ETA',
+      icon: Clock,
+      color: 'text-[#2EC492]',
+      onClick: () => navigate('/table/T05'),
     },
     {
-      title: 'Owner Panel',
-      desc: 'Stock & WhatsApp',
-      icon: LayoutDashboard,
-      color: 'text-[#2EC492]',
-      onClick: () => navigate('/owner'),
+      title: 'Call Waiter',
+      desc: 'One-tap table help',
+      icon: Bell,
+      color: 'text-[#F47238]',
+      onClick: () => navigate('/table/T05'),
     },
     {
       title: 'Payments',
-      desc: 'Owner QR & Cash',
+      desc: 'Online QR & Cash',
       icon: CreditCard,
       color: 'text-[#F5A623]',
       onClick: () => navigate('/table/T05'),
@@ -83,53 +90,58 @@ export default function LandingHub({ navigate, runtimeMode }) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 overflow-x-hidden px-3 py-5 sm:space-y-12 sm:px-4 sm:py-8">
-      {/* Hero Ecosystem Card matching Screenshot 15 */}
+      {/* Customer-Facing Restaurant Portal Header (Kitchen/Owner completely hidden from customers) */}
       <section className="rounded-2xl border border-[#2E2923] bg-[#1A1714]/80 p-4 shadow-2xl sm:rounded-3xl sm:p-10">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-xl">
             <div className="inline-flex flex-wrap items-center gap-2">
               <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-1 text-[11px] font-bold tracking-wider text-[#F5A623]">
-                09 · THE SYSTEM
+                {settings.restaurant_name || 'Amber Hearth Kitchen'}
               </span>
               {runtimeMode === 'static' && (
                 <span className="rounded-full border border-[#2EC492]/40 bg-[#12261F] px-3 py-1 text-[11px] font-bold text-[#2EC492]">
-                  Static Browser Mode (Same-Device Sync)
+                  Static Browser Mode
                 </span>
               )}
             </div>
             <h1 className="mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">
               Smart QR{' '}
-              <span className="text-[#F5A623]">ordering system.</span>
+              <span className="text-[#F5A623]">dining menu.</span>
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#B5ABA0]">
-              {settings.restaurant_name || 'Amber Hearth Kitchen'} — Scan any table QR code to browse the live menu, place direct orders straight to the kitchen display, track prep live, call a waiter, pay via Owner UPI QR or cash, and share Google reviews.
+              Scan the QR code on your dining table to open the live menu with prices, place your order directly, track preparation live, call a waiter, pay via UPI QR or cash, and share your meal review.
             </p>
             <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
-                onClick={() => navigate('/table/T05')}
+                onClick={() => document.getElementById('table-qr-grid')?.scrollIntoView({ behavior: 'smooth' })}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F5A623] px-5 py-3 text-xs font-extrabold text-[#141210] shadow-lg shadow-[#F5A623]/25 hover:bg-[#FFB636] sm:w-auto"
               >
-                Open Table 05 Customer App <ArrowRight className="h-4 w-4" />
+                Select Your Table <ArrowRight className="h-4 w-4" />
               </button>
-              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
-                <button
-                  onClick={() => navigate('/kitchen')}
-                  className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#F47238]/60 sm:px-5 sm:py-3"
-                >
-                  <Flame className="h-4 w-4 text-[#F47238]" /> Kitchen Display
-                </button>
-                <button
-                  onClick={() => navigate('/owner')}
-                  className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#2EC492]/60 sm:px-5 sm:py-3"
-                >
-                  <LayoutDashboard className="h-4 w-4 text-[#2EC492]" /> Owner Dashboard
-                </button>
-              </div>
+
+              {isStaffLoggedIn && (
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+                  <button
+                    onClick={() => navigate('/kitchen')}
+                    className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#F47238]/60 sm:px-5 sm:py-3"
+                  >
+                    <Flame className="h-4 w-4 text-[#F47238]" /> Kitchen Display
+                  </button>
+                  {isOwnerLoggedIn && (
+                    <button
+                      onClick={() => navigate('/owner')}
+                      className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#2EC492]/60 sm:px-5 sm:py-3"
+                    >
+                      <LayoutDashboard className="h-4 w-4 text-[#2EC492]" /> Owner Dashboard
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="grid w-full max-w-md grid-cols-2 gap-2.5 sm:gap-3">
-            {systemModules.map((mod) => {
+            {customerFeatures.map((mod) => {
               const Icon = mod.icon;
               return (
                 <button
@@ -151,26 +163,28 @@ export default function LandingHub({ navigate, runtimeMode }) {
         </div>
       </section>
 
-      {/* Every table. One QR. matching Screenshot 1 */}
+      {/* Every table. One QR. */}
       <section id="table-qr-grid" className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="inline-block rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-1 text-[11px] font-bold tracking-wider text-[#F5A623]">
-              01 · SCAN
+              01 · SCAN YOUR TABLE
             </div>
             <h2 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
               Every table. <span className="text-[#F5A623]">One QR.</span>
             </h2>
             <p className="mt-1 text-xs text-[#9E9589]">
-              Click any table below to open its unique guest QR menu, or scan with your phone camera.
+              Tap your table below or scan the table QR code with your phone camera to open the menu.
             </p>
           </div>
-          <button
-            onClick={() => navigate('/owner')}
-            className="text-xs font-bold text-[#F5A623] hover:underline"
-          >
-            Manage / Print Table QRs in Owner Dashboard →
-          </button>
+          {isOwnerLoggedIn && (
+            <button
+              onClick={() => navigate('/owner')}
+              className="text-xs font-bold text-[#F5A623] hover:underline"
+            >
+              Manage / Print Table QRs →
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -211,15 +225,37 @@ export default function LandingHub({ navigate, runtimeMode }) {
 
                 <div className="text-sm font-extrabold text-white">{t.label}</div>
                 <div className="mt-0.5 text-[11px] text-[#9E9589]">
-                  {t.totalSessionBill > 0
+                  {isStaffLoggedIn && t.totalSessionBill > 0
                     ? `Active Bill: ${formatMoney(t.totalSessionBill, currency)}`
-                    : `${t.zone} · Tap to Scan`}
+                    : `${t.zone} · Tap to Order`}
                 </div>
               </button>
             ))}
           </div>
         )}
       </section>
+
+      {/* Discreet Staff Access Footer (No Kitchen/Owner labels exposed to guests) */}
+      <footer className="flex items-center justify-between border-t border-[#2E2923]/60 pt-5 text-[11px] text-[#6E655A]">
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="h-3.5 w-3.5 text-[#2EC492]/70" />
+          {settings.restaurant_name || 'Amber Hearth Kitchen'}
+        </span>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => navigate('/kitchen')}
+            className="inline-flex items-center gap-1 text-[#7D7469] hover:text-[#F5EFE6]"
+          >
+            <Lock className="h-3 w-3" /> Staff Portal
+          </button>
+          <button
+            onClick={() => navigate('/owner')}
+            className="inline-flex items-center gap-1 text-[#7D7469] hover:text-[#F5EFE6]"
+          >
+            <Lock className="h-3 w-3" /> Admin
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }

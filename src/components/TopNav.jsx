@@ -10,7 +10,9 @@ export default function TopNav({ currentPath, navigate }) {
     { label: 'System Hub', shortLabel: 'Hub', path: '/', icon: QrCode },
     { label: 'Table T05 Menu', shortLabel: 'Menu', path: '/table/T05', icon: UtensilsCrossed },
     { label: 'Kitchen Display', shortLabel: 'Kitchen', path: '/kitchen', icon: Flame, locked: !session },
-    { label: 'Owner Dashboard', shortLabel: 'Owner', path: '/owner', icon: LayoutDashboard, locked: session?.role !== 'owner' },
+    ...(session?.role === 'owner'
+      ? [{ label: 'Owner Dashboard', shortLabel: 'Owner', path: '/owner', icon: LayoutDashboard, locked: false }]
+      : []),
   ];
 
   const isActive = (path) => {

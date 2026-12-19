@@ -50,7 +50,9 @@ function buildWaLink(phone, message) {
 
 function getStaticBaseUrl() {
   if (typeof window === 'undefined') return 'http://localhost:3000/#';
-  const cleanPath = window.location.pathname.replace(/\/$/, '');
+  const cleanPath = window.location.pathname
+    .replace(/\/index\.html$/i, '')
+    .replace(/\/$/, '');
   return `${window.location.origin}${cleanPath}/#`;
 }
 

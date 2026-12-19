@@ -315,13 +315,9 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       <div className="mx-auto max-w-md p-6 text-center">
         <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-6">
           <h2 className="text-lg font-bold text-white">Table Not Found</h2>
-          <p className="mt-2 text-sm text-[#9E9589]">{error || 'Invalid QR table code.'}</p>
-          <button
-            onClick={() => navigate('/')}
-            className="mt-4 rounded-full bg-[#F5A623] px-5 py-2.5 text-sm font-bold text-[#141210]"
-          >
-            Back to Table Hub
-          </button>
+          <p className="mt-2 text-sm text-[#9E9589]">
+            {error || 'Please scan a valid QR code on your dining table.'}
+          </p>
         </div>
       </div>
     );

@@ -5,7 +5,12 @@ import LandingHub from './pages/LandingHub';
 import CustomerTablePage from './pages/CustomerTablePage';
 import KitchenDisplayPage from './pages/KitchenDisplayPage';
 import OwnerDashboardPage from './pages/OwnerDashboardPage';
-import { detectRuntimeMode, getCachedRuntimeMode } from './utils/api';
+import {
+  detectRuntimeMode,
+  getCachedRuntimeMode,
+  getStaffSession,
+  subscribeStaffSession,
+} from './utils/api';
 
 function resolveRoute() {
   const hash = window.location.hash || '';
@@ -23,13 +28,16 @@ function resolveRoute() {
 export default function App() {
   const [path, setPath] = useState(resolveRoute);
   const [runtimeMode, setRuntimeMode] = useState(getCachedRuntimeMode);
+  const [staffSession, setStaffSession] = useState(getStaffSession);
 
   useEffect(() => {
     detectRuntimeMode().then(setRuntimeMode);
+    const unsubAuth = subscribeStaffSession(setStaffSession);
     const onChange = () => setPath(resolveRoute());
     window.addEventListener('popstate', onChange);
     window.addEventListener('hashchange', onChange);
     return () => {
+      unsubAuth();
       window.removeEventListener('popstate', onChange);
       window.removeEventListener('hashchange', onChange);
     };
@@ -55,10 +63,12 @@ export default function App() {
   const isKitchen = path.startsWith('/kitchen');
   const isOwner = path.startsWith('/owner');
 
+  // Show staff TopNav ONLY when staff/owner is authenticated and NOT on a customer QR table screen
+  const showStaffNav = Boolean(staffSession) && !isCustomerTableView;
+
   return (
     <div className="min-h-screen bg-[#0F0D0B] text-[#F5EFE6]">
-      {/* Hide staff/admin TopNav completely when a customer scans a table QR code */}
-      {!isCustomerTableView && <TopNav currentPath={path} navigate={navigate} />}
+      {showStaffNav && <TopNav currentPath={path} navigate={navigate} />}
       <main>
         {isCustomerTableView ? (
           <CustomerTablePage tableCode={decodeURIComponent(tableMatch[1])} navigate={navigate} />
@@ -71,7 +81,7 @@ export default function App() {
             <OwnerDashboardPage navigate={navigate} />
           </StaffPinGate>
         ) : (
-          <LandingHub navigate={navigate} runtimeMode={runtimeMode} />
+          <LandingHub navigate={navigate} runtimeMode={runtimeMode} staffSession={staffSession} />
         )}
       </main>
     </div>
