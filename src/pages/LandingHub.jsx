@@ -39,28 +39,28 @@ export default function LandingHub({ navigate, runtimeMode }) {
   const systemModules = [
     {
       title: 'QR Code',
-      desc: 'Unique QR per table',
+      desc: 'Per table QR',
       icon: QrCode,
       color: 'text-[#F5EFE6]',
       onClick: () => document.getElementById('table-qr-grid')?.scrollIntoView({ behavior: 'smooth' }),
     },
     {
-      title: 'Website Menu',
+      title: 'Food Menu',
       desc: 'Live menu & cart',
       icon: UtensilsCrossed,
       color: 'text-[#60A5FA]',
       onClick: () => navigate('/table/T05'),
     },
     {
-      title: 'Kitchen Display',
-      desc: 'New · Cooking · Ready',
+      title: 'Kitchen KDS',
+      desc: 'New · Cook · Ready',
       icon: Flame,
       color: 'text-[#F47238]',
       onClick: () => navigate('/kitchen'),
     },
     {
-      title: 'Owner Dashboard',
-      desc: 'Stock & WhatsApp reports',
+      title: 'Owner Panel',
+      desc: 'Stock & WhatsApp',
       icon: LayoutDashboard,
       color: 'text-[#2EC492]',
       onClick: () => navigate('/owner'),
@@ -74,7 +74,7 @@ export default function LandingHub({ navigate, runtimeMode }) {
     },
     {
       title: 'Reviews',
-      desc: 'Google meal feedback',
+      desc: 'Google feedback',
       icon: Star,
       color: 'text-[#FACC15]',
       onClick: () => navigate('/table/T05'),
@@ -141,8 +141,8 @@ export default function LandingHub({ navigate, runtimeMode }) {
                     <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${mod.color}`} />
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate text-[11px] font-extrabold text-white sm:text-xs">{mod.title}</div>
-                    <div className="truncate text-[10px] text-[#9E9589]">{mod.desc}</div>
+                    <div className="text-[11px] font-extrabold leading-tight text-white sm:text-xs">{mod.title}</div>
+                    <div className="text-[10px] leading-tight text-[#9E9589]">{mod.desc}</div>
                   </div>
                 </button>
               );
