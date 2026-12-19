@@ -22,8 +22,10 @@ async function waitForServer(timeoutMs = 8000) {
   throw new Error('Server failed to start in time');
 }
 
-async function api(method, pathUrl, body) {
-  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+async function api(method, pathUrl, body, token = '') {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['x-staff-token'] = token;
+  const opts = { method, headers };
   if (body !== undefined) opts.body = JSON.stringify(body);
   const res = await fetch(`${baseUrl}${pathUrl}`, opts);
   const data = await res.json().catch(() => ({}));
@@ -39,24 +41,50 @@ async function run() {
   try {
     await waitForServer();
 
-    // 1. Check tables & unique QR generation
+    // 0. Security checks: customer cannot access Owner or Kitchen endpoints without PIN
+    assert.equal((await api('GET', '/api/owner/overview')).status, 401);
+    assert.equal((await api('GET', '/api/orders?scope=kitchen')).status, 401);
+    assert.equal((await api('PATCH', '/api/settings', { tax_rate: '99' })).status, 401);
+    assert.equal((await api('POST', '/api/menu', { name: 'Hack', price: 1 })).status, 401);
+
+    // Wrong PIN rejected
+    const badAuth = await api('POST', '/api/auth/verify', { role: 'owner', pin: '9999' });
+    assert.equal(badAuth.status, 401);
+
+    // Kitchen PIN unlocks Kitchen, blocked from Owner
+    const kitchenAuth = await api('POST', '/api/auth/verify', { role: 'kitchen', pin: '0000' });
+    assert.equal(kitchenAuth.status, 200);
+    const kitchenToken = kitchenAuth.data.token;
+    assert.equal((await api('GET', '/api/orders?scope=kitchen', undefined, kitchenToken)).status, 200);
+    assert.equal((await api('GET', '/api/owner/overview', undefined, kitchenToken)).status, 403);
+
+    // Owner PIN unlocks Owner & Kitchen
+    const ownerAuth = await api('POST', '/api/auth/verify', { role: 'owner', pin: '1234' });
+    assert.equal(ownerAuth.status, 200);
+    const ownerToken = ownerAuth.data.token;
+    assert.equal((await api('GET', '/api/owner/overview', undefined, ownerToken)).status, 200);
+
+    // 1. Check tables & unique QR generation (public view hides active_session_id)
     const tablesRes = await api('GET', '/api/tables');
     assert.equal(tablesRes.status, 200);
-    assert.ok(tablesRes.data.length >= 6, 'Expected seeded tables');
+    assert.ok(tablesRes.data.length >= 6);
+    assert.equal(tablesRes.data[0].active_session_id, undefined);
     const qrRes = await api('GET', '/api/tables/T08/qr?format=dataurl');
     assert.equal(qrRes.status, 200);
     assert.ok(qrRes.data.dataUrl.startsWith('data:image/png;base64,'));
     assert.ok(qrRes.data.url.endsWith('/table/T08'));
 
-    // 2. Check customer table state & menu
+    // 2. Check customer table state does NOT leak PINs
     const t8State = await api('GET', '/api/tables/T08/state');
     assert.equal(t8State.status, 200);
+    assert.equal(t8State.data.settings.owner_pin, undefined);
+    assert.equal(t8State.data.settings.kitchen_pin, undefined);
     assert.ok(t8State.data.menu.length >= 10);
     const burger = t8State.data.menu.find((m) => m.name === 'Beef Burger');
     const lemonade = t8State.data.menu.find((m) => m.name === 'Mint Lemonade');
     assert.ok(burger && lemonade);
 
-    // 3. Place direct order on T08
+    // 3. Place direct order on T08 (no staff auth required for customer)
     const orderRes = await api('POST', '/api/orders', {
       tableCode: 'T08',
       notes: 'Less ice please',
@@ -71,26 +99,26 @@ async function run() {
     assert.equal(orderRes.data.subtotal, burger.price * 2 + lemonade.price);
     const orderId = orderRes.data.id;
 
-    // 4. Verify Kitchen Display sees it & transition through stages
-    const kds1 = await api('GET', '/api/orders?scope=kitchen');
+    // 4. Verify Kitchen Display sees it & transition through stages (with kitchenToken)
+    const kds1 = await api('GET', '/api/orders?scope=kitchen', undefined, kitchenToken);
     assert.ok(kds1.data.some((o) => o.id === orderId && o.status === 'received'));
 
-    const prepRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'preparing' });
+    const prepRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'preparing' }, kitchenToken);
     assert.equal(prepRes.status, 200);
     assert.equal(prepRes.data.status, 'preparing');
 
-    const readyRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'ready' });
+    const readyRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'ready' }, kitchenToken);
     assert.equal(readyRes.status, 200);
     assert.equal(readyRes.data.status, 'ready');
 
-    const servedRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'served' });
+    const servedRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'served' }, kitchenToken);
     assert.equal(servedRes.status, 200);
     assert.equal(servedRes.data.status, 'served');
 
-    // 5. Call a waiter & attend
+    // 5. Call a waiter (public) & attend (kitchenToken)
     const callRes = await api('POST', '/api/waiter-calls', { tableCode: 'T08', reason: 'Water' });
     assert.equal(callRes.status, 201);
-    const attendRes = await api('PATCH', `/api/waiter-calls/${callRes.data.id}/attend`, {});
+    const attendRes = await api('PATCH', `/api/waiter-calls/${callRes.data.id}/attend`, {}, kitchenToken);
     assert.equal(attendRes.status, 200);
     assert.equal(attendRes.data.status, 'attended');
 
@@ -106,30 +134,30 @@ async function run() {
     assert.equal(payOnline.status, 200);
     assert.equal(payOnline.data.status, 'pending_verification');
 
-    const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {});
+    const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
     assert.equal(confirmPay.status, 200);
 
-    // 7. Stock control toggle
-    const toggleOff = await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 0 });
+    // 7. Stock control toggle (ownerToken)
+    const toggleOff = await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 0 }, ownerToken);
     assert.equal(toggleOff.data.in_stock, 0);
     const blockedOrder = await api('POST', '/api/orders', {
       tableCode: 'T08',
       items: [{ menuItemId: burger.id, quantity: 1 }],
     });
     assert.equal(blockedOrder.status, 400);
-    await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 1 });
+    await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 1 }, ownerToken);
 
-    // 8. Owner overview & WhatsApp daily sales report
-    const ov = await api('GET', '/api/owner/overview');
+    // 8. Owner overview & WhatsApp daily sales report (ownerToken)
+    const ov = await api('GET', '/api/owner/overview', undefined, ownerToken);
     assert.equal(ov.status, 200);
     assert.ok(ov.data.kpis.ordersToday >= 1);
     assert.ok(ov.data.sales.whatsappUrl.includes('wa.me/'));
 
-    const waReport = await api('POST', '/api/owner/send-daily-report', {});
+    const waReport = await api('POST', '/api/owner/send-daily-report', {}, ownerToken);
     assert.equal(waReport.status, 200);
     assert.ok(waReport.data.dailyReportText.includes('Daily Sales Report'));
 
-    // 9. Post-meal review
+    // 9. Post-meal review (public)
     const revRes = await api('POST', '/api/reviews', {
       tableCode: 'T08',
       rating: 5,
@@ -140,8 +168,8 @@ async function run() {
     assert.equal(revRes.status, 201);
     assert.equal(revRes.data.rating, 5);
 
-    // 10. Clear table for next guest
-    const clr = await api('POST', '/api/tables/T08/clear', {});
+    // 10. Clear table for next guest (ownerToken)
+    const clr = await api('POST', '/api/tables/T08/clear', {}, ownerToken);
     assert.equal(clr.status, 200);
     const postClear = await api('GET', '/api/tables/T08/state');
     assert.equal(postClear.data.orders.length, 0);
@@ -152,7 +180,7 @@ async function run() {
     const html = await htmlRes.text();
     assert.ok(html.includes('<div id="root"></div>'));
 
-    console.log('ALL END-TO-END API & WORKFLOW ASSERTIONS PASSED!');
+    console.log('ALL END-TO-END SECURITY & WORKFLOW ASSERTIONS PASSED!');
   } finally {
     child.kill();
     try {

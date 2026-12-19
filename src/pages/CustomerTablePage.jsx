@@ -132,7 +132,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     ) {
       fetchState();
     }
-  });
+  }, tableCode);
 
   // Generate dynamic UPI QR when Online is selected or bill total changes
   const upiUri = state?.bill?.upiUri || '';

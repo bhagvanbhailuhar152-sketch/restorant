@@ -173,6 +173,8 @@ function createInitialState() {
       google_review_url: 'https://www.google.com/maps',
       whatsapp_webhook_url: '',
       low_stock_threshold: '5',
+      owner_pin: '1234',
+      kitchen_pin: '0000',
     },
     tables,
     menu,
@@ -306,20 +308,76 @@ function computeSales(st) {
   };
 }
 
-export async function handleStaticRequest(method, rawUrl, body = {}) {
+function stripPrivateSettings(settings = {}) {
+  const { owner_pin: _op, kitchen_pin: _kp, whatsapp_webhook_url: _wh, owner_whatsapp: _wa, ...pub } = settings;
+  return pub;
+}
+
+function getStaticRole(headers = {}, st) {
+  const token = headers['x-staff-token'] || '';
+  if (!token) return null;
+  if (token === `static-owner-${st.settings.owner_pin || '1234'}`) return 'owner';
+  if (token === `static-kitchen-${st.settings.kitchen_pin || '0000'}`) return 'kitchen';
+  return null;
+}
+
+function assertRole(requiredRole, headers, st) {
+  const role = getStaticRole(headers, st);
+  if (!role) {
+    const err = new Error('Staff PIN authentication required.');
+    err.status = 401;
+    throw err;
+  }
+  if (requiredRole === 'owner' && role !== 'owner') {
+    const err = new Error('Owner PIN required.');
+    err.status = 403;
+    throw err;
+  }
+  return role;
+}
+
+export async function handleStaticRequest(method, rawUrl, body = {}, headers = {}) {
   const urlObj = new URL(rawUrl, 'http://localhost');
   const pathname = urlObj.pathname;
   const st = loadState();
   const baseQrRoot = getStaticBaseUrl();
 
+  // --- Auth ---
+  if (pathname === '/api/auth/verify' && method === 'POST') {
+    const pin = String(body.pin || '').trim();
+    const role = body.role || 'owner';
+    const ownerPin = String(st.settings.owner_pin || '1234');
+    const kitchenPin = String(st.settings.kitchen_pin || '0000');
+    if (pin && pin === ownerPin) {
+      return { ok: true, role: 'owner', token: `static-owner-${ownerPin}` };
+    }
+    if (role === 'kitchen' && pin && pin === kitchenPin) {
+      return { ok: true, role: 'kitchen', token: `static-kitchen-${kitchenPin}` };
+    }
+    const err = new Error('Incorrect PIN. Please try again.');
+    err.status = 401;
+    throw err;
+  }
+  if (pathname === '/api/auth/check' && method === 'GET') {
+    const role = getStaticRole(headers, st);
+    if (!role) {
+      const err = new Error('Not authenticated');
+      err.status = 401;
+      throw err;
+    }
+    return { authenticated: true, role };
+  }
+
   // --- Settings ---
   if (pathname === '/api/settings' && method === 'GET') {
-    return st.settings;
+    const role = getStaticRole(headers, st);
+    return role === 'owner' ? st.settings : stripPrivateSettings(st.settings);
   }
   if (pathname === '/api/settings' && method === 'PATCH') {
+    assertRole('owner', headers, st);
     st.settings = { ...st.settings, ...body };
     saveState(st);
-    emitStaticEvent('settings_updated', st.settings);
+    emitStaticEvent('settings_updated', stripPrivateSettings(st.settings));
     return st.settings;
   }
 
@@ -339,6 +397,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
     return [...st.menu].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   }
   if (pathname === '/api/menu' && method === 'POST') {
+    assertRole('owner', headers, st);
     const item = {
       id: st.seq.menuId++,
       name: String(body.name || '').trim(),
@@ -360,6 +419,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
   }
   const menuMatch = pathname.match(/^\/api\/menu\/(\d+)$/);
   if (menuMatch && method === 'PATCH') {
+    assertRole('owner', headers, st);
     const id = Number(menuMatch[1]);
     const item = st.menu.find((m) => m.id === id);
     if (!item) throw new Error('Menu item not found');
@@ -369,6 +429,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
     return item;
   }
   if (menuMatch && method === 'DELETE') {
+    assertRole('owner', headers, st);
     const id = Number(menuMatch[1]);
     st.menu = st.menu.filter((m) => m.id !== id);
     saveState(st);
@@ -378,7 +439,10 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   // --- Tables ---
   if (pathname === '/api/tables' && method === 'GET') {
+    const role = getStaticRole(headers, st);
     return st.tables.map((t) => {
+      const pub = { id: t.id, code: t.code, label: t.label, seats: t.seats, zone: t.zone, qrUrl: `${baseQrRoot}/table/${t.code}` };
+      if (!role) return pub;
       const orders = st.orders
         .filter((o) => o.table_code === t.code && o.session_id === t.active_session_id && o.status !== 'cancelled')
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -387,8 +451,8 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
       const totalSessionBill = orders.reduce((s, o) => s + o.total_amount, 0);
       const latest = orders[0] || null;
       return {
-        ...t,
-        qrUrl: `${baseQrRoot}/table/${t.code}`,
+        ...pub,
+        active_session_id: t.active_session_id,
         ordersCount: orders.length,
         activeOrdersCount: orders.filter((o) => o.status !== 'served').length,
         latestStatus: latest ? latest.status : 'idle',
@@ -404,6 +468,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
     });
   }
   if (pathname === '/api/tables' && method === 'POST') {
+    assertRole('owner', headers, st);
     const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!code) throw new Error('Table code required');
     if (st.tables.some((t) => t.code === code)) throw new Error(`Table ${code} already exists`);
@@ -462,7 +527,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
       return {
         table: { ...table, qrUrl: `${baseQrRoot}/table/${table.code}` },
-        settings: st.settings,
+        settings: stripPrivateSettings(st.settings),
         menu: st.menu,
         orders,
         pendingWaiterCall,
@@ -486,6 +551,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
     }
 
     if (action === 'clear' && method === 'POST') {
+      assertRole('owner', headers, st);
       table.active_session_id = randId();
       st.waiter_calls.forEach((c) => {
         if (c.table_code === code && c.status === 'pending') {
@@ -536,6 +602,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
     }
 
     if (action === 'confirm-payment' && method === 'POST') {
+      assertRole('owner', headers, st);
       const now = new Date().toISOString();
       st.orders.forEach((o) => {
         if (o.table_code === code && o.session_id === table.active_session_id && o.payment_status !== 'paid') {
@@ -552,6 +619,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   const tableDelMatch = pathname.match(/^\/api\/tables\/([^/]+)$/);
   if (tableDelMatch && method === 'DELETE') {
+    assertRole('owner', headers, st);
     const code = decodeURIComponent(tableDelMatch[1]).toUpperCase();
     st.tables = st.tables.filter((t) => t.code !== code);
     saveState(st);
@@ -561,6 +629,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   // --- Orders ---
   if (pathname === '/api/orders' && method === 'GET') {
+    assertRole('kitchen', headers, st);
     const scope = urlObj.searchParams.get('scope') || 'kitchen';
     if (scope === 'kitchen') {
       return st.orders
@@ -650,6 +719,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   const orderStatusMatch = pathname.match(/^\/api\/orders\/(\d+)\/status$/);
   if (orderStatusMatch && method === 'PATCH') {
+    assertRole('kitchen', headers, st);
     const id = Number(orderStatusMatch[1]);
     const ord = st.orders.find((o) => o.id === id);
     if (!ord) throw new Error('Order not found');
@@ -665,6 +735,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   // --- Waiter Calls ---
   if (pathname === '/api/waiter-calls' && method === 'GET') {
+    assertRole('kitchen', headers, st);
     return st.waiter_calls;
   }
   if (pathname === '/api/waiter-calls' && method === 'POST') {
@@ -684,6 +755,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
   }
   const attendMatch = pathname.match(/^\/api\/waiter-calls\/(\d+)\/attend$/);
   if (attendMatch && method === 'PATCH') {
+    assertRole('kitchen', headers, st);
     const id = Number(attendMatch[1]);
     const call = st.waiter_calls.find((c) => c.id === id);
     if (call) {
@@ -697,6 +769,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   // --- Reviews ---
   if (pathname === '/api/reviews' && method === 'GET') {
+    assertRole('owner', headers, st);
     return st.reviews;
   }
   if (pathname === '/api/reviews' && method === 'POST') {
@@ -720,6 +793,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
 
   // --- Owner Overview & Daily Report ---
   if (pathname === '/api/owner/overview' && method === 'GET') {
+    assertRole('owner', headers, st);
     const sales = computeSales(st);
     const activeTableSet = new Set(
       st.orders
@@ -748,6 +822,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}) {
   }
 
   if (pathname === '/api/owner/send-daily-report' && method === 'POST') {
+    assertRole('owner', headers, st);
     const sales = computeSales(st);
     const log = {
       id: st.seq.waId++,

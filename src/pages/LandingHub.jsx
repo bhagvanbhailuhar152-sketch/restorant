@@ -196,7 +196,7 @@ export default function LandingHub({ navigate, runtimeMode }) {
                         : 'bg-[#24201B] text-[#8D8478]'
                     }`}
                   >
-                    {t.allPaid ? 'Paid' : t.latestStatus}
+                    {t.latestStatus ? (t.allPaid ? 'Paid' : t.latestStatus) : `${t.seats} Seats`}
                   </span>
                 </div>
 

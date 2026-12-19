@@ -1,20 +1,16 @@
-import React from 'react';
-import { QrCode, UtensilsCrossed, Flame, LayoutDashboard } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { QrCode, UtensilsCrossed, Flame, LayoutDashboard, Lock } from 'lucide-react';
+import { clearStaffSession, getStaffSession, subscribeStaffSession } from '../utils/api';
 
 export default function TopNav({ currentPath, navigate }) {
-  const activeTableMatch = currentPath.match(/^\/table\/([^/]+)\/?$/i);
-  const activeTableCode = activeTableMatch ? decodeURIComponent(activeTableMatch[1]).toUpperCase() : null;
+  const [session, setSession] = useState(getStaffSession);
+  useEffect(() => subscribeStaffSession(setSession), []);
 
   const links = [
     { label: 'System Hub', shortLabel: 'Hub', path: '/', icon: QrCode },
-    {
-      label: activeTableCode ? `Table ${activeTableCode}` : 'Customer Menu',
-      shortLabel: activeTableCode ? activeTableCode : 'Menu',
-      path: activeTableCode ? `/table/${activeTableCode}` : '/table/T05',
-      icon: UtensilsCrossed,
-    },
-    { label: 'Kitchen Display', shortLabel: 'Kitchen', path: '/kitchen', icon: Flame },
-    { label: 'Owner Dashboard', shortLabel: 'Owner', path: '/owner', icon: LayoutDashboard },
+    { label: 'Table T05 Menu', shortLabel: 'Menu', path: '/table/T05', icon: UtensilsCrossed },
+    { label: 'Kitchen Display', shortLabel: 'Kitchen', path: '/kitchen', icon: Flame, locked: !session },
+    { label: 'Owner Dashboard', shortLabel: 'Owner', path: '/owner', icon: LayoutDashboard, locked: session?.role !== 'owner' },
   ];
 
   const isActive = (path) => {
@@ -59,19 +55,40 @@ export default function TopNav({ currentPath, navigate }) {
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span>{item.label}</span>
+                  {item.locked && <Lock className="h-3 w-3 opacity-60" />}
                 </button>
               );
             })}
+            {session && (
+              <button
+                onClick={() => clearStaffSession()}
+                title="Lock Staff / Owner Panels"
+                className="flex shrink-0 items-center gap-1 rounded-full border border-[#2E2923] bg-[#1A1714] px-3 py-1.5 text-xs font-semibold text-[#F5A623] hover:border-[#F5A623]/60"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Lock</span>
+              </button>
+            )}
           </nav>
 
-          {/* Compact LIVE pill on mobile top-right */}
-          <span className="flex items-center gap-1 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-2.5 py-1 text-[10px] font-extrabold text-[#2EC492] sm:hidden">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
-            LIVE
-          </span>
+          {/* Compact status / Lock button on mobile top-right */}
+          <div className="flex items-center gap-1.5 sm:hidden">
+            {session && (
+              <button
+                onClick={() => clearStaffSession()}
+                className="flex items-center gap-1 rounded-full border border-[#F5A623]/40 bg-[#251E14] px-2.5 py-1 text-[10px] font-bold text-[#F5A623]"
+              >
+                <Lock className="h-3 w-3" /> Lock
+              </button>
+            )}
+            <span className="flex items-center gap-1 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-2.5 py-1 text-[10px] font-extrabold text-[#2EC492]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
+              LIVE
+            </span>
+          </div>
         </div>
 
-        {/* Mobile 4-column visible navigation bar (zero horizontal clipping) */}
+        {/* Mobile 4-column visible navigation bar */}
         <nav className="mt-2 grid grid-cols-4 gap-1 sm:hidden">
           {links.map((item) => {
             const Icon = item.icon;

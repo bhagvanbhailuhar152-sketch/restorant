@@ -1194,6 +1194,19 @@ export default function OwnerDashboardPage({ navigate }) {
               onChange={(v) => setSettingsForm((s) => ({ ...s, whatsapp_webhook_url: v }))}
             />
 
+            <div className="grid grid-cols-1 gap-3 border-t border-[#2E2923] pt-3 sm:grid-cols-2">
+              <Field
+                label="Owner Dashboard PIN (4+ digits)"
+                value={settingsForm.owner_pin || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_pin: v }))}
+              />
+              <Field
+                label="Kitchen Display PIN (4+ digits)"
+                value={settingsForm.kitchen_pin || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, kitchen_pin: v }))}
+              />
+            </div>
+
             <button
               type="submit"
               className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F5A623] py-3 text-xs font-extrabold text-[#141210] shadow-lg hover:bg-[#FFB636]"

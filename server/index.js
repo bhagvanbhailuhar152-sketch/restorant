@@ -1,25 +1,94 @@
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const express = require('express');
 const QRCode = require('qrcode');
-const { db, newSessionId, getAllSettings, upsertSetting } = require('./db');
+const { db, newSessionId, getAllSettings, getPublicSettings, upsertSetting } = require('./db');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
 app.use(express.json({ limit: '5mb' }));
 
+// --- Auth / Staff PIN Tokens ---
+function getAuthSecret() {
+  const settings = getAllSettings();
+  if (!settings._auth_secret) {
+    const sec = crypto.randomBytes(32).toString('hex');
+    upsertSetting('_auth_secret', sec);
+    return sec;
+  }
+  return settings._auth_secret;
+}
+
+function signStaffToken(role) {
+  const payload = Buffer.from(JSON.stringify({ role, iat: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', getAuthSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyStaffToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', getAuthSecret()).update(payload).digest('base64url');
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!['owner', 'kitchen'].includes(decoded.role)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function extractStaffRole(req) {
+  const raw = req.headers['x-staff-token'] || req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.query.token;
+  const verified = verifyStaffToken(raw);
+  return verified ? verified.role : null;
+}
+
+function requireRole(requiredRole) {
+  return (req, res, next) => {
+    const role = extractStaffRole(req);
+    if (!role) {
+      return res.status(401).json({ error: 'Staff PIN authentication required.' });
+    }
+    if (requiredRole === 'owner' && role !== 'owner') {
+      return res.status(403).json({ error: 'Owner PIN required.' });
+    }
+    req.staffRole = role;
+    next();
+  };
+}
+
 // --- Real-time SSE Hub ---
 const sseClients = new Set();
 
 function broadcast(event, payload = {}) {
   const data = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
-  for (const res of sseClients) {
+  for (const client of sseClients) {
+    // Do not leak owner WhatsApp logs or other tables' orders to unauthenticated customer streams
+    if (!client.staffRole) {
+      if (event === 'whatsapp_alert' || event === 'review_added') continue;
+      if (client.tableCode) {
+        const evTable = payload?.table_code || payload?.tableCode || payload?.code;
+        if (
+          ['order_created', 'order_updated', 'waiter_call', 'payment_updated', 'table_updated'].includes(event) &&
+          evTable &&
+          String(evTable).toUpperCase() !== client.tableCode
+        ) {
+          continue;
+        }
+      } else if (['order_created', 'order_updated', 'waiter_call', 'payment_updated'].includes(event)) {
+        continue;
+      }
+    }
     try {
-      res.write(`event: ${event}\n`);
-      res.write(`data: ${data}\n\n`);
+      client.res.write(`event: ${event}\n`);
+      client.res.write(`data: ${data}\n\n`);
     } catch {
-      sseClients.delete(res);
+      sseClients.delete(client);
     }
   }
 }
@@ -31,21 +100,51 @@ app.get('/api/stream', (req, res) => {
   res.flushHeaders?.();
 
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
-  sseClients.add(res);
+  const client = {
+    res,
+    staffRole: extractStaffRole(req),
+    tableCode: req.query.table ? String(req.query.table).trim().toUpperCase() : null,
+  };
+  sseClients.add(client);
 
   const heartbeat = setInterval(() => {
     try {
       res.write(': ping\n\n');
     } catch {
       clearInterval(heartbeat);
-      sseClients.delete(res);
+      sseClients.delete(client);
     }
   }, 25000);
 
   req.on('close', () => {
     clearInterval(heartbeat);
-    sseClients.delete(res);
+    sseClients.delete(client);
   });
+});
+
+app.post('/api/auth/verify', (req, res) => {
+  const { role = 'owner', pin = '' } = req.body || {};
+  const cleanPin = String(pin).trim();
+  const settings = getAllSettings();
+  const ownerPin = String(settings.owner_pin || '1234');
+  const kitchenPin = String(settings.kitchen_pin || '0000');
+
+  if (!cleanPin) {
+    return res.status(401).json({ error: 'PIN is required.' });
+  }
+  if (cleanPin === ownerPin) {
+    return res.json({ ok: true, role: 'owner', token: signStaffToken('owner') });
+  }
+  if (role === 'kitchen' && cleanPin === kitchenPin) {
+    return res.json({ ok: true, role: 'kitchen', token: signStaffToken('kitchen') });
+  }
+  return res.status(401).json({ error: 'Incorrect PIN. Please try again.' });
+});
+
+app.get('/api/auth/check', (req, res) => {
+  const role = extractStaffRole(req);
+  if (!role) return res.status(401).json({ authenticated: false });
+  return res.json({ authenticated: true, role });
 });
 
 // --- Helpers ---
@@ -194,11 +293,17 @@ function computeDailySalesData() {
 }
 
 // --- Settings Endpoints ---
-app.get('/api/settings', (_req, res) => {
-  res.json(getAllSettings());
+app.get('/api/settings', (req, res) => {
+  const role = extractStaffRole(req);
+  if (role === 'owner') {
+    const all = getAllSettings();
+    const { _auth_secret: _sec, ...ownerSettings } = all;
+    return res.json(ownerSettings);
+  }
+  res.json(getPublicSettings());
 });
 
-app.patch('/api/settings', (req, res) => {
+app.patch('/api/settings', requireRole('owner'), (req, res) => {
   const allowed = [
     'restaurant_name',
     'tagline',
@@ -214,16 +319,22 @@ app.patch('/api/settings', (req, res) => {
     'google_review_url',
     'whatsapp_webhook_url',
     'low_stock_threshold',
+    'owner_pin',
+    'kitchen_pin',
   ];
   const body = req.body || {};
   for (const key of allowed) {
     if (key in body) {
+      if ((key === 'owner_pin' || key === 'kitchen_pin') && String(body[key] || '').trim().length < 4) {
+        return res.status(400).json({ error: `${key} must be at least 4 characters.` });
+      }
       upsertSetting(key, body[key]);
     }
   }
   const updated = getAllSettings();
-  broadcast('settings_updated', updated);
-  res.json(updated);
+  const { _auth_secret: _sec, ...ownerSettings } = updated;
+  broadcast('settings_updated', getPublicSettings());
+  res.json(ownerSettings);
 });
 
 // --- Menu Endpoints ---
@@ -232,7 +343,7 @@ app.get('/api/menu', (_req, res) => {
   res.json(items);
 });
 
-app.post('/api/menu', (req, res) => {
+app.post('/api/menu', requireRole('owner'), (req, res) => {
   const { name, description = '', category = 'Mains', price, emoji = '🍽️', is_veg = 1, prep_minutes = 15, in_stock = 1, stock_count = 25 } = req.body || {};
   if (!name || Number(price) <= 0 || Number.isNaN(Number(price))) {
     return res.status(400).json({ error: 'Valid item name and positive price are required.' });
@@ -262,7 +373,7 @@ app.post('/api/menu', (req, res) => {
   res.status(201).json(created);
 });
 
-app.patch('/api/menu/:id', async (req, res) => {
+app.patch('/api/menu/:id', requireRole('owner'), async (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
@@ -319,7 +430,7 @@ app.patch('/api/menu/:id', async (req, res) => {
   res.json(updated);
 });
 
-app.delete('/api/menu/:id', (req, res) => {
+app.delete('/api/menu/:id', requireRole('owner'), (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
@@ -331,8 +442,19 @@ app.delete('/api/menu/:id', (req, res) => {
 // --- Tables & QR Code Endpoints ---
 app.get('/api/tables', (req, res) => {
   const baseUrl = getBaseUrl(req);
+  const role = extractStaffRole(req);
   const tables = db.prepare('SELECT * FROM dining_tables ORDER BY code ASC').all();
   const enriched = tables.map((t) => {
+    const publicInfo = {
+      id: t.id,
+      code: t.code,
+      label: t.label,
+      seats: t.seats,
+      zone: t.zone,
+      qrUrl: `${baseUrl}/table/${t.code}`,
+    };
+    if (!role) return publicInfo;
+
     const orders = db
       .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
       .all(t.code, t.active_session_id);
@@ -351,8 +473,8 @@ app.get('/api/tables', (req, res) => {
     const allPaid = orders.length > 0 && orders.every((o) => o.payment_status === 'paid');
 
     return {
-      ...t,
-      qrUrl: `${baseUrl}/table/${t.code}`,
+      ...publicInfo,
+      active_session_id: t.active_session_id,
       ordersCount: orders.length,
       activeOrdersCount,
       latestStatus: latestOrder ? latestOrder.status : 'idle',
@@ -369,7 +491,7 @@ app.get('/api/tables', (req, res) => {
   res.json(enriched);
 });
 
-app.post('/api/tables', (req, res) => {
+app.post('/api/tables', requireRole('owner'), (req, res) => {
   const { code, label, seats = 4, zone = 'Main Hall' } = req.body || {};
   const cleanCode = String(code || '')
     .trim()
@@ -390,7 +512,7 @@ app.post('/api/tables', (req, res) => {
   res.status(201).json(created);
 });
 
-app.delete('/api/tables/:code', (req, res) => {
+app.delete('/api/tables/:code', requireRole('owner'), (req, res) => {
   const code = req.params.code.toUpperCase();
   const existing = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
   if (!existing) return res.status(404).json({ error: 'Table not found.' });
@@ -399,7 +521,7 @@ app.delete('/api/tables/:code', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/tables/:code/clear', (req, res) => {
+app.post('/api/tables/:code/clear', requireRole('owner'), (req, res) => {
   const code = req.params.code.toUpperCase();
   const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
   if (!table) return res.status(404).json({ error: 'Table not found.' });
@@ -459,7 +581,7 @@ app.get('/api/tables/:code/state', (req, res) => {
   const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
   if (!table) return res.status(404).json({ error: `Table ${code} not found.` });
 
-  const settings = getAllSettings();
+  const settings = getPublicSettings();
   const menu = db.prepare('SELECT * FROM menu_items ORDER BY sort_order ASC, id ASC').all();
   const sessionOrdersRaw = db
     .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
@@ -545,7 +667,7 @@ app.get('/api/tables/:code/state', (req, res) => {
 });
 
 // --- Orders & Kitchen Display Endpoints ---
-app.get('/api/orders', (req, res) => {
+app.get('/api/orders', requireRole('kitchen'), (req, res) => {
   const scope = req.query.scope || 'kitchen';
   const table = req.query.table ? String(req.query.table).toUpperCase() : null;
   let rows;
@@ -671,7 +793,7 @@ app.post('/api/orders', async (req, res) => {
   res.status(201).json(createdOrder);
 });
 
-app.patch('/api/orders/:id/status', (req, res) => {
+app.patch('/api/orders/:id/status', requireRole('kitchen'), (req, res) => {
   const id = Number(req.params.id);
   const { status } = req.body || {};
   const valid = ['placed', 'received', 'preparing', 'ready', 'served', 'cancelled'];
@@ -703,7 +825,7 @@ app.patch('/api/orders/:id/status', (req, res) => {
 });
 
 // --- Waiter Call Endpoints ---
-app.get('/api/waiter-calls', (_req, res) => {
+app.get('/api/waiter-calls', requireRole('kitchen'), (_req, res) => {
   const calls = db.prepare('SELECT * FROM waiter_calls ORDER BY created_at DESC LIMIT 40').all();
   res.json(calls);
 });
@@ -734,7 +856,7 @@ app.post('/api/waiter-calls', async (req, res) => {
   res.status(201).json(created);
 });
 
-app.patch('/api/waiter-calls/:id/attend', (req, res) => {
+app.patch('/api/waiter-calls/:id/attend', requireRole('kitchen'), (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM waiter_calls WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Waiter call not found.' });
@@ -794,7 +916,7 @@ app.post('/api/tables/:code/pay', async (req, res) => {
   res.json({ ok: true, method, status: nextStatus, totalBill });
 });
 
-app.post('/api/tables/:code/confirm-payment', async (req, res) => {
+app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { method } = req.body || {};
   const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
@@ -831,7 +953,7 @@ app.post('/api/tables/:code/confirm-payment', async (req, res) => {
 });
 
 // --- Reviews Endpoints ---
-app.get('/api/reviews', (_req, res) => {
+app.get('/api/reviews', requireRole('owner'), (_req, res) => {
   const rows = db.prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 50').all();
   res.json(
     rows.map((r) => ({
@@ -862,8 +984,9 @@ app.post('/api/reviews', (req, res) => {
 });
 
 // --- Owner Overview & Daily Sales Report Endpoints ---
-app.get('/api/owner/overview', (_req, res) => {
-  const settings = getAllSettings();
+app.get('/api/owner/overview', requireRole('owner'), (_req, res) => {
+  const allSettings = getAllSettings();
+  const { _auth_secret: _sec, ...settings } = allSettings;
   const sales = computeDailySalesData();
   const tablesBusy = db
     .prepare("SELECT COUNT(DISTINCT table_code) AS c FROM orders WHERE status IN ('placed', 'received', 'preparing', 'ready') OR payment_status IN ('pending_verification', 'requested_cash')")
@@ -902,7 +1025,7 @@ app.get('/api/owner/overview', (_req, res) => {
   });
 });
 
-app.post('/api/owner/send-daily-report', async (_req, res) => {
+app.post('/api/owner/send-daily-report', requireRole('owner'), async (_req, res) => {
   const settings = getAllSettings();
   const currency = settings.currency || 'Rs';
   const sales = computeDailySalesData();

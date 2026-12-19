@@ -140,6 +140,9 @@ function seedIfEmpty() {
     google_review_url: 'https://www.google.com/maps',
     whatsapp_webhook_url: '',
     low_stock_threshold: '5',
+    owner_pin: '1234',
+    kitchen_pin: '0000',
+    _auth_secret: crypto.randomBytes(32).toString('hex'),
   };
 
   for (const [k, v] of Object.entries(defaults)) {
@@ -310,9 +313,23 @@ function seedIfEmpty() {
 
 seedIfEmpty();
 
+function getPublicSettings() {
+  const all = getAllSettings();
+  const {
+    owner_pin: _op,
+    kitchen_pin: _kp,
+    _auth_secret: _sec,
+    whatsapp_webhook_url: _wh,
+    owner_whatsapp: _wa,
+    ...pub
+  } = all;
+  return pub;
+}
+
 module.exports = {
   db,
   newSessionId,
   getAllSettings,
+  getPublicSettings,
   upsertSetting,
 };

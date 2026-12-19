@@ -4,6 +4,45 @@ import { handleStaticRequest, subscribeStaticEvents } from './demoStore';
 let resolvedMode = null; // 'server' | 'static'
 let modeProbePromise = null;
 
+const TOKEN_KEY = 'smartqr_staff_token';
+const ROLE_KEY = 'smartqr_staff_role';
+const authListeners = new Set();
+
+export function getStaffSession() {
+  try {
+    const token = sessionStorage.getItem(TOKEN_KEY) || '';
+    const role = sessionStorage.getItem(ROLE_KEY) || '';
+    return token && role ? { token, role } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStaffSession(token, role) {
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(ROLE_KEY, role);
+  } catch {
+    // ignore
+  }
+  for (const fn of authListeners) fn({ token, role });
+}
+
+export function clearStaffSession() {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(ROLE_KEY);
+  } catch {
+    // ignore
+  }
+  for (const fn of authListeners) fn(null);
+}
+
+export function subscribeStaffSession(fn) {
+  authListeners.add(fn);
+  return () => authListeners.delete(fn);
+}
+
 export function isStaticHostHint() {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname || '';
@@ -41,26 +80,46 @@ export function getCachedRuntimeMode() {
 
 async function request(method, url, body) {
   const mode = await detectRuntimeMode();
-  if (mode === 'static') {
-    return handleStaticRequest(method, url, body);
+  const session = getStaffSession();
+  const headers = {};
+  if (session?.token) {
+    headers['x-staff-token'] = session.token;
   }
 
-  const opts = { method };
+  if (mode === 'static') {
+    try {
+      return await handleStaticRequest(method, url, body, headers);
+    } catch (err) {
+      if (err.status === 401) clearStaffSession();
+      throw err;
+    }
+  }
+
+  const opts = { method, headers };
   if (body !== undefined) {
-    opts.headers = { 'Content-Type': 'application/json' };
+    headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(url, opts);
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('application/json')) {
     resolvedMode = 'static';
-    return handleStaticRequest(method, url, body);
+    return handleStaticRequest(method, url, body, headers);
   }
   if (!res.ok) {
+    if (res.status === 401) clearStaffSession();
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || 'Request failed');
   }
   return res.json();
+}
+
+export async function verifyStaffPin(role, pin) {
+  const res = await request('POST', '/api/auth/verify', { role, pin });
+  if (res?.token && res?.role) {
+    setStaffSession(res.token, res.role);
+  }
+  return res;
 }
 
 export function apiGet(url) {
@@ -98,7 +157,7 @@ export function getElapsedMinutes(isoStart, nowMs = Date.now()) {
   return Math.max(0, Math.floor((nowMs - new Date(isoStart).getTime()) / 60000));
 }
 
-export function useLiveStream(onEvent) {
+export function useLiveStream(onEvent, tableCode = null) {
   const handlerRef = useRef(onEvent);
   handlerRef.current = onEvent;
 
@@ -115,7 +174,12 @@ export function useLiveStream(onEvent) {
         return;
       }
 
-      const source = new EventSource('/api/stream');
+      const session = getStaffSession();
+      const params = new URLSearchParams();
+      if (tableCode) params.set('table', tableCode);
+      if (session?.token) params.set('token', session.token);
+      const qs = params.toString();
+      const source = new EventSource(`/api/stream${qs ? `?${qs}` : ''}`);
       const events = [
         'order_created',
         'order_updated',
@@ -153,5 +217,5 @@ export function useLiveStream(onEvent) {
       cancelled = true;
       cleanup();
     };
-  }, []);
+  }, [tableCode]);
 }

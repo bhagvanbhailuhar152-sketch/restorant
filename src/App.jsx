@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import TopNav from './components/TopNav';
+import StaffPinGate from './components/StaffPinGate';
 import LandingHub from './pages/LandingHub';
 import CustomerTablePage from './pages/CustomerTablePage';
 import KitchenDisplayPage from './pages/KitchenDisplayPage';
@@ -12,7 +13,6 @@ function resolveRoute() {
     return hash.slice(1);
   }
   const path = window.location.pathname || '/';
-  // Support subpath hosting like /returant/ -> /
   if (path.endsWith('/kitchen') || path === '/kitchen') return '/kitchen';
   if (path.endsWith('/owner') || path === '/owner') return '/owner';
   const tableHit = path.match(/\/table\/([^/]+)\/?$/i);
@@ -51,19 +51,25 @@ export default function App() {
   );
 
   const tableMatch = path.match(/^\/table\/([^/]+)\/?$/i);
+  const isCustomerTableView = Boolean(tableMatch);
   const isKitchen = path.startsWith('/kitchen');
   const isOwner = path.startsWith('/owner');
 
   return (
     <div className="min-h-screen bg-[#0F0D0B] text-[#F5EFE6]">
-      <TopNav currentPath={path} navigate={navigate} />
+      {/* Hide staff/admin TopNav completely when a customer scans a table QR code */}
+      {!isCustomerTableView && <TopNav currentPath={path} navigate={navigate} />}
       <main>
-        {tableMatch ? (
+        {isCustomerTableView ? (
           <CustomerTablePage tableCode={decodeURIComponent(tableMatch[1])} navigate={navigate} />
         ) : isKitchen ? (
-          <KitchenDisplayPage navigate={navigate} />
+          <StaffPinGate requiredRole="kitchen" navigate={navigate}>
+            <KitchenDisplayPage navigate={navigate} />
+          </StaffPinGate>
         ) : isOwner ? (
-          <OwnerDashboardPage navigate={navigate} />
+          <StaffPinGate requiredRole="owner" navigate={navigate}>
+            <OwnerDashboardPage navigate={navigate} />
+          </StaffPinGate>
         ) : (
           <LandingHub navigate={navigate} runtimeMode={runtimeMode} />
         )}
