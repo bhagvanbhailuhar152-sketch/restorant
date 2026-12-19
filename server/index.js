@@ -1,0 +1,936 @@
+const path = require('node:path');
+const fs = require('node:fs');
+const express = require('express');
+const QRCode = require('qrcode');
+const { db, newSessionId, getAllSettings, upsertSetting } = require('./db');
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+
+app.use(express.json({ limit: '5mb' }));
+
+// --- Real-time SSE Hub ---
+const sseClients = new Set();
+
+function broadcast(event, payload = {}) {
+  const data = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
+  for (const res of sseClients) {
+    try {
+      res.write(`event: ${event}\n`);
+      res.write(`data: ${data}\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+app.get('/api/stream', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+  sseClients.add(res);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    sseClients.delete(res);
+  });
+});
+
+// --- Helpers ---
+function getBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function attachItemsToOrders(orderRows) {
+  if (!orderRows.length) return [];
+  const getItems = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC');
+  return orderRows.map((o) => ({
+    ...o,
+    items: getItems.all(o.id),
+  }));
+}
+
+function formatMoney(amount, currency = 'Rs') {
+  const num = Math.round(Number(amount) || 0);
+  const formatted = num.toLocaleString('en-IN');
+  return currency === '₹' ? `₹${formatted}` : `${currency} ${formatted}`;
+}
+
+function buildWaLink(phone, message) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const encoded = encodeURIComponent(message);
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+async function logWhatsAppAlert({ eventType, title, subtitle, amountText = '', messageBody }) {
+  const settings = getAllSettings();
+  const webhookUrl = (settings.whatsapp_webhook_url || '').trim();
+  let deliveryStatus = 'ready';
+
+  if (webhookUrl) {
+    try {
+      const resp = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType,
+          title,
+          subtitle,
+          amountText,
+          messageBody,
+          ownerPhone: settings.owner_whatsapp,
+          timestamp: new Date().toISOString(),
+        }),
+      });
+      deliveryStatus = resp.ok ? 'sent_webhook' : 'webhook_error';
+    } catch {
+      deliveryStatus = 'webhook_error';
+    }
+  }
+
+  const now = new Date().toISOString();
+  const info = db
+    .prepare(
+      'INSERT INTO whatsapp_logs (event_type, title, subtitle, amount_text, message_body, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(eventType, title, subtitle, amountText, messageBody, deliveryStatus, now);
+
+  const row = db.prepare('SELECT * FROM whatsapp_logs WHERE id = ?').get(info.lastInsertRowid);
+  broadcast('whatsapp_alert', row);
+  return row;
+}
+
+function computeDailySalesData() {
+  const settings = getAllSettings();
+  const currency = settings.currency || 'Rs';
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const todayOrders = db
+    .prepare("SELECT * FROM orders WHERE substr(created_at, 1, 10) = ? AND status != 'cancelled'")
+    .all(todayStr);
+
+  const ordersToday = todayOrders.length;
+  const todayRevenue = todayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const onlineRevenue = todayOrders
+    .filter((o) => o.payment_method === 'online' && o.payment_status === 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const cashRevenue = todayOrders
+    .filter((o) => (o.payment_method === 'cash' || o.payment_method === 'counter') && o.payment_status === 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+
+  const topItems = db
+    .prepare(`
+      SELECT oi.item_name, SUM(oi.quantity) AS qty, SUM(oi.line_total) AS revenue
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE substr(o.created_at, 1, 10) = ? AND o.status != 'cancelled'
+      GROUP BY oi.item_name
+      ORDER BY qty DESC
+      LIMIT 5
+    `)
+    .all(todayStr);
+
+  // Build 7-day sales array ending today
+  const sevenDaySales = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-US', { weekday: 'short' });
+    const row = db
+      .prepare("SELECT COALESCE(SUM(total_amount), 0) AS total, COUNT(*) AS cnt FROM orders WHERE substr(created_at, 1, 10) = ? AND status != 'cancelled'")
+      .get(key);
+    sevenDaySales.push({
+      date: key,
+      label,
+      total: Number(row.total || 0),
+      orders: Number(row.cnt || 0),
+      isToday: i === 0,
+    });
+  }
+
+  const avgOrder = ordersToday > 0 ? Math.round(todayRevenue / ordersToday) : 0;
+  const topLine = topItems.length
+    ? topItems.map((t, idx) => `${idx + 1}. ${t.item_name} (${t.qty}×)`).join('\n')
+    : 'No items sold yet today';
+
+  const dailyReportText = [
+    `📊 *${settings.restaurant_name} — Daily Sales Report*`,
+    `📅 Date: ${todayStr}`,
+    `🧾 Total Orders: ${ordersToday}`,
+    `💰 Total Sales: ${formatMoney(todayRevenue, currency)}`,
+    `💳 Online Paid: ${formatMoney(onlineRevenue, currency)}`,
+    `💵 Cash/Counter Paid: ${formatMoney(cashRevenue, currency)}`,
+    `📈 Avg Order Value: ${formatMoney(avgOrder, currency)}`,
+    ``,
+    `🔥 *Top Selling Items:*`,
+    topLine,
+  ].join('\n');
+
+  return {
+    ordersToday,
+    todayRevenue,
+    onlineRevenue,
+    cashRevenue,
+    avgOrder,
+    topItems,
+    sevenDaySales,
+    dailyReportText,
+    whatsappUrl: buildWaLink(settings.owner_whatsapp, dailyReportText),
+  };
+}
+
+// --- Settings Endpoints ---
+app.get('/api/settings', (_req, res) => {
+  res.json(getAllSettings());
+});
+
+app.patch('/api/settings', (req, res) => {
+  const allowed = [
+    'restaurant_name',
+    'tagline',
+    'currency',
+    'tax_rate',
+    'staff_on_shift',
+    'wifi_ssid',
+    'wifi_password',
+    'owner_whatsapp',
+    'owner_upi_id',
+    'owner_upi_name',
+    'owner_qr_image',
+    'google_review_url',
+    'whatsapp_webhook_url',
+    'low_stock_threshold',
+  ];
+  const body = req.body || {};
+  for (const key of allowed) {
+    if (key in body) {
+      upsertSetting(key, body[key]);
+    }
+  }
+  const updated = getAllSettings();
+  broadcast('settings_updated', updated);
+  res.json(updated);
+});
+
+// --- Menu Endpoints ---
+app.get('/api/menu', (_req, res) => {
+  const items = db.prepare('SELECT * FROM menu_items ORDER BY sort_order ASC, id ASC').all();
+  res.json(items);
+});
+
+app.post('/api/menu', (req, res) => {
+  const { name, description = '', category = 'Mains', price, emoji = '🍽️', is_veg = 1, prep_minutes = 15, in_stock = 1, stock_count = 25 } = req.body || {};
+  if (!name || Number(price) <= 0 || Number.isNaN(Number(price))) {
+    return res.status(400).json({ error: 'Valid item name and positive price are required.' });
+  }
+  const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM menu_items').get().m;
+  const now = new Date().toISOString();
+  const info = db
+    .prepare(
+      `INSERT INTO menu_items (name, description, category, price, emoji, is_veg, prep_minutes, in_stock, stock_count, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      String(name).trim(),
+      String(description).trim(),
+      String(category).trim(),
+      Number(price),
+      String(emoji || '🍽️'),
+      is_veg ? 1 : 0,
+      Math.max(1, Number(prep_minutes) || 15),
+      in_stock ? 1 : 0,
+      Math.max(0, Number(stock_count) || 0),
+      maxSort + 1,
+      now
+    );
+  const created = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(info.lastInsertRowid);
+  broadcast('menu_updated', created);
+  res.status(201).json(created);
+});
+
+app.patch('/api/menu/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
+
+  const b = req.body || {};
+  const next = {
+    name: b.name !== undefined ? String(b.name).trim() : existing.name,
+    description: b.description !== undefined ? String(b.description).trim() : existing.description,
+    category: b.category !== undefined ? String(b.category).trim() : existing.category,
+    price: b.price !== undefined ? Math.max(1, Number(b.price)) : existing.price,
+    emoji: b.emoji !== undefined ? String(b.emoji) : existing.emoji,
+    is_veg: b.is_veg !== undefined ? (b.is_veg ? 1 : 0) : existing.is_veg,
+    prep_minutes: b.prep_minutes !== undefined ? Math.max(1, Number(b.prep_minutes)) : existing.prep_minutes,
+    in_stock: b.in_stock !== undefined ? (b.in_stock ? 1 : 0) : existing.in_stock,
+    stock_count: b.stock_count !== undefined ? Math.max(0, Number(b.stock_count)) : existing.stock_count,
+  };
+
+  // Auto-mark in_stock if stock_count was raised above 0 from 0 when in_stock wasn't explicitly set false
+  if (b.stock_count !== undefined && b.in_stock === undefined && next.stock_count > 0 && existing.stock_count === 0) {
+    next.in_stock = 1;
+  }
+
+  db.prepare(
+    `UPDATE menu_items
+     SET name = ?, description = ?, category = ?, price = ?, emoji = ?, is_veg = ?, prep_minutes = ?, in_stock = ?, stock_count = ?
+     WHERE id = ?`
+  ).run(
+    next.name,
+    next.description,
+    next.category,
+    next.price,
+    next.emoji,
+    next.is_veg,
+    next.prep_minutes,
+    next.in_stock,
+    next.stock_count,
+    id
+  );
+
+  const updated = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
+  broadcast('menu_updated', updated);
+
+  const threshold = Number(getAllSettings().low_stock_threshold || 5);
+  if (b.stock_count !== undefined && updated.stock_count <= threshold && existing.stock_count > threshold) {
+    await logWhatsAppAlert({
+      eventType: 'low_stock',
+      title: `Low stock: ${updated.name}`,
+      subtitle: `${updated.stock_count} portions left`,
+      amountText: 'LOW STOCK',
+      messageBody: `⚠️ *Low Stock Alert*: ${updated.name} has only ${updated.stock_count} portions remaining.`,
+    });
+  }
+
+  res.json(updated);
+});
+
+app.delete('/api/menu/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
+  db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
+  broadcast('menu_updated', { id, deleted: true });
+  res.json({ ok: true });
+});
+
+// --- Tables & QR Code Endpoints ---
+app.get('/api/tables', (req, res) => {
+  const baseUrl = getBaseUrl(req);
+  const tables = db.prepare('SELECT * FROM dining_tables ORDER BY code ASC').all();
+  const enriched = tables.map((t) => {
+    const orders = db
+      .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
+      .all(t.code, t.active_session_id);
+    const pendingCalls = db
+      .prepare("SELECT COUNT(*) AS c FROM waiter_calls WHERE table_code = ? AND status = 'pending'")
+      .get(t.code).c;
+    const unpaidTotal = orders
+      .filter((o) => o.payment_status !== 'paid')
+      .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const totalSessionBill = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const hasPendingPay = orders.some(
+      (o) => o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash'
+    );
+    const activeOrdersCount = orders.filter((o) => o.status !== 'served').length;
+    const latestOrder = orders[0] || null;
+    const allPaid = orders.length > 0 && orders.every((o) => o.payment_status === 'paid');
+
+    return {
+      ...t,
+      qrUrl: `${baseUrl}/table/${t.code}`,
+      ordersCount: orders.length,
+      activeOrdersCount,
+      latestStatus: latestOrder ? latestOrder.status : 'idle',
+      latestOrderNumber: latestOrder ? latestOrder.order_number : null,
+      paymentStatus: latestOrder ? latestOrder.payment_status : 'unpaid',
+      paymentMethod: latestOrder ? latestOrder.payment_method : null,
+      allPaid,
+      hasPendingPay,
+      unpaidTotal,
+      totalSessionBill,
+      pendingWaiterCalls: pendingCalls,
+    };
+  });
+  res.json(enriched);
+});
+
+app.post('/api/tables', (req, res) => {
+  const { code, label, seats = 4, zone = 'Main Hall' } = req.body || {};
+  const cleanCode = String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return res.status(400).json({ error: 'Table code (e.g. T09) is required.' });
+  const exists = db.prepare('SELECT id FROM dining_tables WHERE code = ?').get(cleanCode);
+  if (exists) return res.status(409).json({ error: `Table ${cleanCode} already exists.` });
+
+  const now = new Date().toISOString();
+  const tableLabel = String(label || `Table ${cleanCode.replace(/^T/, '')}`).trim();
+  db.prepare(
+    'INSERT INTO dining_tables (code, label, seats, zone, active_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(cleanCode, tableLabel, Math.max(1, Number(seats) || 4), String(zone || 'Main Hall'), newSessionId(), now);
+
+  const created = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+  broadcast('table_updated', created);
+  res.status(201).json(created);
+});
+
+app.delete('/api/tables/:code', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const existing = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!existing) return res.status(404).json({ error: 'Table not found.' });
+  db.prepare('DELETE FROM dining_tables WHERE code = ?').run(code);
+  broadcast('table_updated', { code, deleted: true });
+  res.json({ ok: true });
+});
+
+app.post('/api/tables/:code/clear', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!table) return res.status(404).json({ error: 'Table not found.' });
+
+  // Mark any pending waiter calls for this table attended
+  db.prepare("UPDATE waiter_calls SET status = 'attended', attended_at = ? WHERE table_code = ? AND status = 'pending'")
+    .run(new Date().toISOString(), code);
+
+  const nextSession = newSessionId();
+  db.prepare('UPDATE dining_tables SET active_session_id = ? WHERE code = ?').run(nextSession, code);
+  const updated = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  broadcast('table_updated', updated);
+  broadcast('waiter_call', { tableCode: code, cleared: true });
+  res.json(updated);
+});
+
+app.get('/api/tables/:code/qr', async (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!table) return res.status(404).json({ error: 'Table not found.' });
+
+  const targetUrl = `${getBaseUrl(req)}/table/${table.code}`;
+  if (req.query.format === 'dataurl') {
+    const dataUrl = await QRCode.toDataURL(targetUrl, {
+      width: 480,
+      margin: 2,
+      color: { dark: '#141210', light: '#FFFDF8' },
+    });
+    return res.json({ code: table.code, url: targetUrl, dataUrl });
+  }
+
+  const pngBuffer = await QRCode.toBuffer(targetUrl, {
+    width: 480,
+    margin: 2,
+    color: { dark: '#141210', light: '#FFFDF8' },
+  });
+  res.setHeader('Content-Type', 'image/png');
+  if (req.query.download === '1') {
+    res.setHeader('Content-Disposition', `attachment; filename="QR-${table.code}.png"`);
+  }
+  res.send(pngBuffer);
+});
+
+app.get('/api/qr/generate', async (req, res) => {
+  const text = String(req.query.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'text query param is required' });
+  const dataUrl = await QRCode.toDataURL(text, {
+    width: 420,
+    margin: 2,
+    color: { dark: '#141210', light: '#FFFFFF' },
+  });
+  res.json({ dataUrl, text });
+});
+
+app.get('/api/tables/:code/state', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!table) return res.status(404).json({ error: `Table ${code} not found.` });
+
+  const settings = getAllSettings();
+  const menu = db.prepare('SELECT * FROM menu_items ORDER BY sort_order ASC, id ASC').all();
+  const sessionOrdersRaw = db
+    .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
+    .all(code, table.active_session_id);
+  const orders = attachItemsToOrders(sessionOrdersRaw);
+
+  const pendingWaiterCall = db
+    .prepare("SELECT * FROM waiter_calls WHERE table_code = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1")
+    .get(code);
+
+  const review = db
+    .prepare('SELECT * FROM reviews WHERE table_code = ? AND session_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(code, table.active_session_id);
+
+  // Aggregate bill across all orders in this table's active session
+  const itemMap = new Map();
+  let subtotal = 0;
+  let taxTotal = 0;
+  let grandTotal = 0;
+
+  for (const ord of orders) {
+    subtotal += Number(ord.subtotal || 0);
+    taxTotal += Number(ord.tax_amount || 0);
+    grandTotal += Number(ord.total_amount || 0);
+    for (const it of ord.items) {
+      const key = `${it.item_name}::${it.unit_price}`;
+      if (!itemMap.has(key)) {
+        itemMap.set(key, {
+          item_name: it.item_name,
+          unit_price: it.unit_price,
+          quantity: 0,
+          line_total: 0,
+        });
+      }
+      const entry = itemMap.get(key);
+      entry.quantity += it.quantity;
+      entry.line_total += it.line_total;
+    }
+  }
+
+  const unpaidOrders = orders.filter((o) => o.payment_status !== 'paid');
+  const latestPayment = orders[0]
+    ? {
+        payment_method: orders[0].payment_method,
+        payment_status: orders[0].payment_status,
+        payment_ref: orders[0].payment_ref,
+      }
+    : { payment_method: null, payment_status: 'unpaid', payment_ref: '' };
+
+  const allPaid = orders.length > 0 && unpaidOrders.length === 0;
+  const orderNums = orders.map((o) => `#${o.order_number}`).reverse();
+
+  const upiId = (settings.owner_upi_id || '').trim();
+  const upiName = encodeURIComponent(settings.owner_upi_name || settings.restaurant_name || 'Restaurant');
+  const upiNote = encodeURIComponent(`${table.label} ${orderNums.join(',')}`.trim());
+  const upiUri = upiId
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${upiName}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${upiNote}`
+    : '';
+
+  res.json({
+    table,
+    settings,
+    menu,
+    orders,
+    pendingWaiterCall: pendingWaiterCall || null,
+    reviewed: Boolean(review),
+    review: review || null,
+    bill: {
+      orderNumbers: orderNums,
+      items: Array.from(itemMap.values()),
+      subtotal,
+      taxRate: Number(settings.tax_rate || 5),
+      taxAmount: taxTotal,
+      totalAmount: grandTotal,
+      allPaid,
+      hasOrders: orders.length > 0,
+      paymentMethod: latestPayment.payment_method,
+      paymentStatus: allPaid ? 'paid' : latestPayment.payment_status,
+      paymentRef: latestPayment.payment_ref,
+      upiUri,
+    },
+  });
+});
+
+// --- Orders & Kitchen Display Endpoints ---
+app.get('/api/orders', (req, res) => {
+  const scope = req.query.scope || 'kitchen';
+  const table = req.query.table ? String(req.query.table).toUpperCase() : null;
+  let rows;
+
+  if (table) {
+    rows = db.prepare('SELECT * FROM orders WHERE table_code = ? ORDER BY created_at DESC LIMIT 50').all(table);
+  } else if (scope === 'kitchen') {
+    rows = db
+      .prepare("SELECT * FROM orders WHERE status IN ('placed', 'received', 'preparing', 'ready') ORDER BY created_at ASC")
+      .all();
+  } else {
+    rows = db.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 100').all();
+  }
+
+  res.json(attachItemsToOrders(rows));
+});
+
+app.post('/api/orders', async (req, res) => {
+  const { tableCode, items, notes = '' } = req.body || {};
+  const cleanCode = String(tableCode || '').trim().toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+  if (!table) return res.status(404).json({ error: `Table ${cleanCode} not found.` });
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Select at least one menu item to place an order.' });
+  }
+
+  const settings = getAllSettings();
+  const taxRate = Number(settings.tax_rate || 5);
+  const currency = settings.currency || 'Rs';
+  const lowThreshold = Number(settings.low_stock_threshold || 5);
+
+  const resolvedItems = [];
+  let subtotal = 0;
+  let maxPrep = 10;
+
+  for (const reqItem of items) {
+    const qty = Math.max(1, Math.floor(Number(reqItem.quantity) || 0));
+    const menuItem = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(Number(reqItem.menuItemId));
+    if (!menuItem) {
+      return res.status(400).json({ error: `Menu item #${reqItem.menuItemId} does not exist.` });
+    }
+    if (!menuItem.in_stock) {
+      return res.status(400).json({ error: `${menuItem.name} is currently out of stock.` });
+    }
+    const lineTotal = Number(menuItem.price) * qty;
+    subtotal += lineTotal;
+    if (menuItem.prep_minutes > maxPrep) maxPrep = menuItem.prep_minutes;
+    resolvedItems.push({ menuItem, qty, lineTotal });
+  }
+
+  const activeKitchenCount = db
+    .prepare("SELECT COUNT(*) AS c FROM orders WHERE status IN ('placed', 'received', 'preparing')")
+    .get().c;
+  const estimatedMinutes = maxPrep + Math.min(12, activeKitchenCount * 2);
+  const taxAmount = Math.round((subtotal * taxRate) / 100);
+  const totalAmount = subtotal + taxAmount;
+
+  const maxOrderNum = db.prepare('SELECT COALESCE(MAX(order_number), 127) AS m FROM orders').get().m;
+  const orderNumber = maxOrderNum + 1;
+  const now = new Date().toISOString();
+
+  const orderInfo = db
+    .prepare(
+      `INSERT INTO orders (
+        order_number, table_code, session_id, status, notes,
+        subtotal, tax_amount, total_amount, estimated_minutes,
+        payment_method, payment_status, created_at, received_at
+      ) VALUES (?, ?, ?, 'received', ?, ?, ?, ?, ?, NULL, 'unpaid', ?, ?)`
+    )
+    .run(orderNumber, table.code, table.active_session_id, String(notes || '').trim(), subtotal, taxAmount, totalAmount, estimatedMinutes, now, now);
+
+  const orderId = orderInfo.lastInsertRowid;
+  const insertLine = db.prepare(
+    'INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, quantity, line_total) VALUES (?, ?, ?, ?, ?, ?)'
+  );
+
+  const lowStockItems = [];
+  for (const { menuItem, qty, lineTotal } of resolvedItems) {
+    insertLine.run(orderId, menuItem.id, menuItem.name, menuItem.price, qty, lineTotal);
+    const newStock = Math.max(0, Number(menuItem.stock_count) - qty);
+    const nextInStock = newStock === 0 ? 0 : menuItem.in_stock;
+    db.prepare('UPDATE menu_items SET stock_count = ?, in_stock = ? WHERE id = ?').run(newStock, nextInStock, menuItem.id);
+    if (newStock <= lowThreshold) {
+      lowStockItems.push({ name: menuItem.name, remaining: newStock });
+    }
+  }
+
+  const createdOrder = attachItemsToOrders([db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId)])[0];
+  broadcast('order_created', createdOrder);
+  broadcast('menu_updated', { refreshed: true });
+  broadcast('table_updated', { code: table.code });
+
+  const itemSummary = resolvedItems.map((r) => `${r.qty}× ${r.menuItem.name}`).join(', ');
+  const waBody = [
+    `🍽️ *New Order #${orderNumber} · ${table.label}*`,
+    ...resolvedItems.map((r) => `• ${r.qty}× ${r.menuItem.name} (${formatMoney(r.lineTotal, currency)})`),
+    notes ? `📝 Note: ${notes}` : '',
+    `💰 Total (incl. tax): *${formatMoney(totalAmount, currency)}*`,
+    `⏱️ Est. Prep: ${estimatedMinutes} min`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  await logWhatsAppAlert({
+    eventType: 'new_order',
+    title: `New order #${orderNumber} · ${table.label}`,
+    subtitle: itemSummary,
+    amountText: formatMoney(totalAmount, currency),
+    messageBody: waBody,
+  });
+
+  for (const ls of lowStockItems) {
+    await logWhatsAppAlert({
+      eventType: 'low_stock',
+      title: `Low stock: ${ls.name}`,
+      subtitle: ls.remaining === 0 ? 'Out of stock (0 left)' : `${ls.remaining} portions left`,
+      amountText: ls.remaining === 0 ? 'SOLD OUT' : 'LOW STOCK',
+      messageBody: `⚠️ *Stock Alert*: ${ls.name} has ${ls.remaining} portions remaining.`,
+    });
+  }
+
+  res.status(201).json(createdOrder);
+});
+
+app.patch('/api/orders/:id/status', (req, res) => {
+  const id = Number(req.params.id);
+  const { status } = req.body || {};
+  const valid = ['placed', 'received', 'preparing', 'ready', 'served', 'cancelled'];
+  if (!valid.includes(status)) {
+    return res.status(400).json({ error: `Invalid status. Allowed: ${valid.join(', ')}` });
+  }
+  const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Order not found.' });
+
+  const now = new Date().toISOString();
+  const colMap = {
+    received: 'received_at',
+    preparing: 'preparing_at',
+    ready: 'ready_at',
+    served: 'served_at',
+  };
+  const tsCol = colMap[status];
+
+  if (tsCol) {
+    db.prepare(`UPDATE orders SET status = ?, ${tsCol} = COALESCE(${tsCol}, ?) WHERE id = ?`).run(status, now, id);
+  } else {
+    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
+  }
+
+  const updated = attachItemsToOrders([db.prepare('SELECT * FROM orders WHERE id = ?').get(id)])[0];
+  broadcast('order_updated', updated);
+  broadcast('table_updated', { code: updated.table_code });
+  res.json(updated);
+});
+
+// --- Waiter Call Endpoints ---
+app.get('/api/waiter-calls', (_req, res) => {
+  const calls = db.prepare('SELECT * FROM waiter_calls ORDER BY created_at DESC LIMIT 40').all();
+  res.json(calls);
+});
+
+app.post('/api/waiter-calls', async (req, res) => {
+  const { tableCode, reason = 'Assistance requested' } = req.body || {};
+  const cleanCode = String(tableCode || '').trim().toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+  if (!table) return res.status(404).json({ error: `Table ${cleanCode} not found.` });
+
+  const now = new Date().toISOString();
+  const info = db
+    .prepare("INSERT INTO waiter_calls (table_code, reason, status, created_at) VALUES (?, ?, 'pending', ?)")
+    .run(cleanCode, String(reason || 'Assistance requested'), now);
+
+  const created = db.prepare('SELECT * FROM waiter_calls WHERE id = ?').get(info.lastInsertRowid);
+  broadcast('waiter_call', created);
+  broadcast('table_updated', { code: cleanCode });
+
+  await logWhatsAppAlert({
+    eventType: 'waiter_call',
+    title: `Waiter called · ${table.label}`,
+    subtitle: created.reason,
+    amountText: table.code,
+    messageBody: `🔔 *Waiter Call*: ${table.label} (${created.reason})`,
+  });
+
+  res.status(201).json(created);
+});
+
+app.patch('/api/waiter-calls/:id/attend', (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM waiter_calls WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Waiter call not found.' });
+
+  const now = new Date().toISOString();
+  db.prepare("UPDATE waiter_calls SET status = 'attended', attended_at = ? WHERE id = ?").run(now, id);
+  const updated = db.prepare('SELECT * FROM waiter_calls WHERE id = ?').get(id);
+  broadcast('waiter_call', updated);
+  broadcast('table_updated', { code: updated.table_code });
+  res.json(updated);
+});
+
+// --- Bill & Payment Endpoints ---
+app.post('/api/tables/:code/pay', async (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const { method, ref = '' } = req.body || {};
+  if (!['online', 'cash', 'counter'].includes(method)) {
+    return res.status(400).json({ error: 'Payment method must be online, cash, or counter.' });
+  }
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!table) return res.status(404).json({ error: 'Table not found.' });
+
+  const settings = getAllSettings();
+  const currency = settings.currency || 'Rs';
+  const sessionOrders = db
+    .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
+    .all(code, table.active_session_id);
+
+  if (!sessionOrders.length) {
+    return res.status(400).json({ error: 'No unpaid orders found for this table.' });
+  }
+
+  const totalBill = sessionOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const nextStatus = method === 'online' ? 'pending_verification' : 'requested_cash';
+
+  db.prepare(
+    "UPDATE orders SET payment_method = ?, payment_status = ?, payment_ref = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'"
+  ).run(method, nextStatus, String(ref || '').trim(), code, table.active_session_id);
+
+  if (method === 'cash') {
+    db.prepare("INSERT INTO waiter_calls (table_code, reason, status, created_at) VALUES (?, ?, 'pending', ?)")
+      .run(code, `Collect Cash (${formatMoney(totalBill, currency)})`, new Date().toISOString());
+    broadcast('waiter_call', { tableCode: code, reason: 'Collect Cash' });
+  }
+
+  broadcast('payment_updated', { tableCode: code, method, status: nextStatus });
+  broadcast('table_updated', { code });
+
+  await logWhatsAppAlert({
+    eventType: 'payment',
+    title: `${method === 'online' ? 'Online UPI Payment' : method === 'cash' ? 'Cash Payment' : 'Counter Pay'} · ${table.label}`,
+    subtitle: ref ? `Ref: ${ref}` : method === 'online' ? 'Awaiting owner verification' : 'Staff notified to collect',
+    amountText: formatMoney(totalBill, currency),
+    messageBody: `💳 *Payment Update (${table.label})*\nMethod: ${method.toUpperCase()}\nAmount: ${formatMoney(totalBill, currency)}${ref ? `\nRef: ${ref}` : ''}`,
+  });
+
+  res.json({ ok: true, method, status: nextStatus, totalBill });
+});
+
+app.post('/api/tables/:code/confirm-payment', async (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const { method } = req.body || {};
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(code);
+  if (!table) return res.status(404).json({ error: 'Table not found.' });
+
+  const now = new Date().toISOString();
+  const unpaid = db
+    .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
+    .all(code, table.active_session_id);
+  const totalPaid = unpaid.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+
+  db.prepare(
+    "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled'"
+  ).run(method || null, now, code, table.active_session_id);
+
+  db.prepare("UPDATE waiter_calls SET status = 'attended', attended_at = ? WHERE table_code = ? AND status = 'pending'")
+    .run(now, code);
+
+  broadcast('payment_updated', { tableCode: code, status: 'paid' });
+  broadcast('table_updated', { code });
+
+  if (totalPaid > 0) {
+    const currency = getAllSettings().currency || 'Rs';
+    await logWhatsAppAlert({
+      eventType: 'payment',
+      title: `Payment confirmed · ${table.label}`,
+      subtitle: 'Bill settled in full',
+      amountText: formatMoney(totalPaid, currency),
+      messageBody: `✅ *Payment Confirmed*: ${table.label} paid ${formatMoney(totalPaid, currency)}.`,
+    });
+  }
+
+  res.json({ ok: true, totalPaid });
+});
+
+// --- Reviews Endpoints ---
+app.get('/api/reviews', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 50').all();
+  res.json(
+    rows.map((r) => ({
+      ...r,
+      tags: JSON.parse(r.tags || '[]'),
+    }))
+  );
+});
+
+app.post('/api/reviews', (req, res) => {
+  const { tableCode, rating, tags = [], comment = '', clickedGoogle = false } = req.body || {};
+  const cleanCode = String(tableCode || 'T01').trim().toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+  const sessionId = table ? table.active_session_id : null;
+  const numericRating = Math.min(5, Math.max(1, Number(rating) || 5));
+  const now = new Date().toISOString();
+
+  const info = db
+    .prepare(
+      'INSERT INTO reviews (table_code, session_id, rating, tags, comment, clicked_google, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(cleanCode, sessionId, numericRating, JSON.stringify(Array.isArray(tags) ? tags : []), String(comment || ''), clickedGoogle ? 1 : 0, now);
+
+  const created = db.prepare('SELECT * FROM reviews WHERE id = ?').get(info.lastInsertRowid);
+  const parsed = { ...created, tags: JSON.parse(created.tags || '[]') };
+  broadcast('review_added', parsed);
+  res.status(201).json(parsed);
+});
+
+// --- Owner Overview & Daily Sales Report Endpoints ---
+app.get('/api/owner/overview', (_req, res) => {
+  const settings = getAllSettings();
+  const sales = computeDailySalesData();
+  const tablesBusy = db
+    .prepare("SELECT COUNT(DISTINCT table_code) AS c FROM orders WHERE status IN ('placed', 'received', 'preparing', 'ready') OR payment_status IN ('pending_verification', 'requested_cash')")
+    .get().c;
+  const menuItemsCount = db.prepare('SELECT COUNT(*) AS c FROM menu_items').get().c;
+  const outOfStockCount = db.prepare('SELECT COUNT(*) AS c FROM menu_items WHERE in_stock = 0').get().c;
+  const pendingWaiterCalls = db.prepare("SELECT * FROM waiter_calls WHERE status = 'pending' ORDER BY created_at DESC").all();
+  const whatsappLogs = db.prepare('SELECT * FROM whatsapp_logs ORDER BY created_at DESC LIMIT 25').all();
+  const recentReviews = db
+    .prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 12')
+    .all()
+    .map((r) => ({ ...r, tags: JSON.parse(r.tags || '[]') }));
+
+  const lowStockItems = db
+    .prepare('SELECT * FROM menu_items WHERE stock_count <= ? OR in_stock = 0 ORDER BY stock_count ASC')
+    .all(Number(settings.low_stock_threshold || 5));
+
+  res.json({
+    kpis: {
+      ordersToday: sales.ordersToday,
+      tablesBusy,
+      staffOnShift: Number(settings.staff_on_shift || 12),
+      menuItemsCount,
+      outOfStockCount,
+      todayRevenue: sales.todayRevenue,
+      onlineRevenue: sales.onlineRevenue,
+      cashRevenue: sales.cashRevenue,
+      avgOrder: sales.avgOrder,
+    },
+    sales,
+    pendingWaiterCalls,
+    lowStockItems,
+    whatsappLogs,
+    recentReviews,
+    settings,
+  });
+});
+
+app.post('/api/owner/send-daily-report', async (_req, res) => {
+  const settings = getAllSettings();
+  const currency = settings.currency || 'Rs';
+  const sales = computeDailySalesData();
+
+  const log = await logWhatsAppAlert({
+    eventType: 'daily_report',
+    title: 'Daily sales report',
+    subtitle: `${sales.ordersToday} orders · Sent to Owner WhatsApp`,
+    amountText: formatMoney(sales.todayRevenue, currency),
+    messageBody: sales.dailyReportText,
+  });
+
+  res.json({
+    log,
+    whatsappUrl: sales.whatsappUrl,
+    dailyReportText: sales.dailyReportText,
+  });
+});
+
+// --- Serve Built React Frontend in Production ---
+const distDir = path.join(__dirname, '..', 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get(/^\/(?!api\/).*/, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Restaurant QR Management server listening on http://localhost:${PORT}`);
+});

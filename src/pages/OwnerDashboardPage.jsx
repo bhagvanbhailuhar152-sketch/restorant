@@ -1,0 +1,1191 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  BellRing,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  MessageCircle,
+  Plus,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Save,
+  Settings,
+  Star,
+  Store,
+  Trash2,
+  TrendingUp,
+  Upload,
+  Utensils,
+} from 'lucide-react';
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  formatMoney,
+  useLiveStream,
+} from '../utils/api';
+import { playChime } from '../utils/sound';
+import QrImage, { downloadQrPng } from '../components/QrImage';
+
+const TABS = [
+  { id: 'overview', label: 'Overview & WhatsApp' },
+  { id: 'menu', label: 'Live Menu & Stock' },
+  { id: 'tables', label: 'Tables & QR Codes' },
+  { id: 'orders', label: 'Orders & Reviews' },
+  { id: 'settings', label: 'Payment QR & Settings' },
+];
+
+export default function OwnerDashboardPage({ navigate }) {
+  const [tab, setTab] = useState('overview');
+  const [overview, setOverview] = useState(null);
+  const [menu, setMenu] = useState([]);
+  const [tables, setTables] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [settingsForm, setSettingsForm] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState('');
+  const [copiedReport, setCopiedReport] = useState(false);
+
+  // New Menu Item form
+  const [newDish, setNewDish] = useState({
+    name: '',
+    description: '',
+    category: 'Mains & Curries',
+    price: '',
+    emoji: '🍲',
+    is_veg: true,
+    prep_minutes: '15',
+    stock_count: '20',
+  });
+
+  // New Table form
+  const [newTable, setNewTable] = useState({
+    code: '',
+    label: '',
+    seats: '4',
+    zone: 'Main Hall',
+  });
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3500);
+  };
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [ov, mn, tb, ords] = await Promise.all([
+        apiGet('/api/owner/overview'),
+        apiGet('/api/menu'),
+        apiGet('/api/tables'),
+        apiGet('/api/orders?scope=today'),
+      ]);
+      setOverview(ov);
+      setMenu(mn);
+      setTables(tb);
+      setOrders(ords);
+      setSettingsForm(ov.settings || {});
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  useLiveStream((event) => {
+    if (event === 'order_created' || event === 'waiter_call') {
+      playChime(event === 'waiter_call' ? 'waiter' : 'order');
+    }
+    loadAll();
+  });
+
+  const handleToggleStock = async (item) => {
+    await apiPatch(`/api/menu/${item.id}`, { in_stock: item.in_stock ? 0 : 1 });
+    await loadAll();
+    showToast(`${item.name} marked ${item.in_stock ? 'Out of stock' : 'In stock'}`);
+  };
+
+  const handleStockAdjust = async (item, delta) => {
+    const nextCount = Math.max(0, Number(item.stock_count) + delta);
+    await apiPatch(`/api/menu/${item.id}`, {
+      stock_count: nextCount,
+      in_stock: nextCount === 0 ? 0 : 1,
+    });
+    await loadAll();
+  };
+
+  const handlePriceUpdate = async (item, newPrice) => {
+    const parsed = Number(newPrice);
+    if (!parsed || parsed <= 0 || parsed === item.price) return;
+    await apiPatch(`/api/menu/${item.id}`, { price: parsed });
+    await loadAll();
+    showToast(`Updated ${item.name} price`);
+  };
+
+  const handleAddDish = async (e) => {
+    e.preventDefault();
+    if (!newDish.name.trim() || !newDish.price) return;
+    try {
+      await apiPost('/api/menu', {
+        ...newDish,
+        price: Number(newDish.price),
+        prep_minutes: Number(newDish.prep_minutes) || 15,
+        stock_count: Number(newDish.stock_count) || 20,
+        is_veg: newDish.is_veg ? 1 : 0,
+      });
+      setNewDish({
+        name: '',
+        description: '',
+        category: 'Mains & Curries',
+        price: '',
+        emoji: '🍲',
+        is_veg: true,
+        prep_minutes: '15',
+        stock_count: '20',
+      });
+      await loadAll();
+      showToast('New menu item added live!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
+  const handleDeleteDish = async (item) => {
+    await apiDelete(`/api/menu/${item.id}`);
+    await loadAll();
+    showToast(`Removed ${item.name}`);
+  };
+
+  const handleAddTable = async (e) => {
+    e.preventDefault();
+    if (!newTable.code.trim()) return;
+    try {
+      await apiPost('/api/tables', {
+        code: newTable.code,
+        label: newTable.label || undefined,
+        seats: Number(newTable.seats) || 4,
+        zone: newTable.zone || 'Main Hall',
+      });
+      setNewTable({ code: '', label: '', seats: '4', zone: 'Main Hall' });
+      await loadAll();
+      showToast('Table & Unique QR Code created!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
+  const handleDeleteTable = async (code) => {
+    await apiDelete(`/api/tables/${encodeURIComponent(code)}`);
+    await loadAll();
+    showToast(`Table ${code} removed`);
+  };
+
+  const handleClearTable = async (code) => {
+    await apiPost(`/api/tables/${encodeURIComponent(code)}/clear`, {});
+    await loadAll();
+    showToast(`${code} cleared & ready for next guests`);
+  };
+
+  const handleConfirmPayment = async (code) => {
+    await apiPost(`/api/tables/${encodeURIComponent(code)}/confirm-payment`, {});
+    await loadAll();
+    showToast(`Payment confirmed for ${code}`);
+  };
+
+  const handleAttendWaiter = async (id) => {
+    await apiPatch(`/api/waiter-calls/${id}/attend`, {});
+    await loadAll();
+  };
+
+  const handleSendDailyReport = async (openWhatsApp = true) => {
+    const res = await apiPost('/api/owner/send-daily-report', {});
+    await loadAll();
+    showToast('Daily sales report generated & logged!');
+    if (openWhatsApp && res.whatsappUrl) {
+      window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    await apiPatch('/api/settings', settingsForm);
+    await loadAll();
+    showToast('Settings saved live!');
+  };
+
+  const handleQrImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1.8 * 1024 * 1024) {
+      showToast('Please select an image smaller than 1.8 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSettingsForm((prev) => ({ ...prev, owner_qr_image: reader.result }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  if (loading || !overview) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-[#9E9589]">
+        Loading Owner Dashboard...
+      </div>
+    );
+  }
+
+  const { kpis, sales, pendingWaiterCalls, whatsappLogs, recentReviews } = overview;
+  const currency = settingsForm.currency || overview.settings?.currency || 'Rs';
+  const maxDaySales = Math.max(1, ...sales.sevenDaySales.map((d) => d.total));
+  const pendingPaymentTables = tables.filter((t) => t.hasPendingPay);
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6">
+      {toast && (
+        <div className="no-print fixed right-4 top-16 z-50 rounded-2xl border border-[#2EC492]/40 bg-[#15251E] px-4 py-3 text-xs font-bold text-[#7CF2C6] shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      {/* Owner Header */}
+      <div className="no-print rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#F5A623]">
+              07 · OWNER COMMAND CENTER
+            </div>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Owner dashboard{' '}
+              <span className="text-[#F5A623]">· You run it from one screen.</span>
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={loadAll}
+              className="flex items-center gap-1.5 rounded-full border border-[#2E2923] bg-[#13110E] px-3.5 py-2 text-xs font-bold text-[#C9C0B5] hover:border-[#F5A623]/50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </button>
+            <div className="flex items-center gap-1.5 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-3.5 py-2 text-xs font-extrabold text-[#2EC492]">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#2EC492]" />
+              LIVE
+            </div>
+          </div>
+        </div>
+
+        {/* Sub-Navigation Pills */}
+        <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto pb-1">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${
+                tab === t.id
+                  ? 'bg-[#F5A623] text-[#141210]'
+                  : 'border border-[#2E2923] bg-[#13110E] text-[#BDB4A8] hover:border-[#F5A623]/40'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Live Action Alerts: Waiter Calls + Payment Verification */}
+      {(pendingWaiterCalls.length > 0 || pendingPaymentTables.length > 0) && (
+        <div className="no-print mt-5 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {pendingWaiterCalls.length > 0 && (
+            <div className="rounded-2xl border border-[#F5A623]/50 bg-[#241D13] p-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F5A623]">
+                <BellRing className="h-4 w-4 animate-bounce" />
+                Live Waiter Calls ({pendingWaiterCalls.length})
+              </div>
+              <div className="mt-2.5 space-y-2">
+                {pendingWaiterCalls.map((call) => (
+                  <div
+                    key={call.id}
+                    className="flex items-center justify-between rounded-xl bg-[#16130E] px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-extrabold text-white">{call.table_code}</span>
+                      <span className="mx-2 text-[#7D7469]">·</span>
+                      <span className="text-[#E6DFD5]">{call.reason}</span>
+                    </div>
+                    <button
+                      onClick={() => handleAttendWaiter(call.id)}
+                      className="rounded-full bg-[#2EC492] px-3 py-1 font-extrabold text-[#0E1713]"
+                    >
+                      Mark Attended ✓
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {pendingPaymentTables.length > 0 && (
+            <div className="rounded-2xl border border-[#2EC492]/50 bg-[#12221B] p-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#2EC492]">
+                <CheckCircle2 className="h-4 w-4" />
+                Pending Bill Confirmations ({pendingPaymentTables.length})
+              </div>
+              <div className="mt-2.5 space-y-2">
+                {pendingPaymentTables.map((tb) => (
+                  <div
+                    key={tb.code}
+                    className="flex items-center justify-between rounded-xl bg-[#0F1914] px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-extrabold text-white">{tb.label}</span>
+                      <span className="mx-2 text-[#7D7469]">·</span>
+                      <span className="font-bold text-[#F5A623]">
+                        {formatMoney(tb.unpaidTotal, currency)}
+                      </span>
+                      <span className="ml-2 uppercase text-[#9E9589]">
+                        ({tb.paymentMethod || 'bill'})
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => handleConfirmPayment(tb.code)}
+                      className="rounded-full bg-[#2EC492] px-3 py-1 font-extrabold text-[#0E1713]"
+                    >
+                      Confirm Paid ✓
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= TAB 1: OVERVIEW & WHATSAPP ================= */}
+      {tab === 'overview' && (
+        <div className="mt-6 space-y-6">
+          {/* Signature 4 KPI Cards matching Screenshot 11 */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="text-4xl font-black text-[#F5A623]">{kpis.ordersToday}</div>
+              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Orders today</div>
+            </div>
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="text-4xl font-black text-white">{kpis.tablesBusy}</div>
+              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Tables busy</div>
+            </div>
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="text-4xl font-black text-white">{kpis.staffOnShift}</div>
+              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Staff on shift</div>
+            </div>
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="text-4xl font-black text-white">{kpis.menuItemsCount}</div>
+              <div className="mt-2 text-sm font-semibold text-[#9E9589]">Menu items</div>
+            </div>
+          </div>
+
+          {/* Revenue Breakdown Strip */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
+              <div className="text-xs font-semibold text-[#9E9589]">Today&apos;s Total Sales</div>
+              <div className="mt-1 text-2xl font-black text-[#2EC492]">
+                {formatMoney(kpis.todayRevenue, currency)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
+              <div className="text-xs font-semibold text-[#9E9589]">Online Paid / Cash Paid</div>
+              <div className="mt-1 text-lg font-extrabold text-white">
+                {formatMoney(kpis.onlineRevenue, currency)}{' '}
+                <span className="text-xs text-[#7D7469]">/</span>{' '}
+                {formatMoney(kpis.cashRevenue, currency)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4">
+              <div className="text-xs font-semibold text-[#9E9589]">Average Order Value</div>
+              <div className="mt-1 text-2xl font-black text-[#F5A623]">
+                {formatMoney(kpis.avgOrder, currency)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* WhatsApp Alerts & Daily Sales Report matching Screenshot 13 */}
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">WhatsApp alerts</h2>
+                  <p className="text-xs text-[#9E9589]">
+                    Live new orders, low stock &amp; daily sales report to {settingsForm.owner_whatsapp}
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleSendDailyReport(true)}
+                  className="flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-extrabold text-[#081F11] shadow-md transition hover:bg-[#38E378]"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Send Daily Report
+                </button>
+              </div>
+
+              {/* Daily Sales Report Card with 7-day chart matching Screenshot 13 */}
+              <div className="mt-4 rounded-2xl border border-[#F5A623]/50 bg-[#15120F] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#25D366]/20 text-[#25D366]">
+                      <TrendingUp className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-extrabold text-white">Daily sales report</div>
+                      <div className="text-xs text-[#9E9589]">
+                        {kpis.ordersToday} orders today · Ready for WhatsApp
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right text-lg font-black text-[#F5A623]">
+                    {formatMoney(kpis.todayRevenue, currency)}
+                  </div>
+                </div>
+
+                {/* 7-day bar chart */}
+                <div className="mt-4 grid grid-cols-7 items-end gap-2 pt-2">
+                  {sales.sevenDaySales.map((day) => {
+                    const heightPct = day.total > 0 ? Math.max(22, Math.round((day.total / maxDaySales) * 100)) : 16;
+                    return (
+                      <div key={day.date} className="flex flex-col items-center gap-1">
+                        <div className="flex h-14 w-full items-end">
+                          <div
+                            title={`${day.label}: ${formatMoney(day.total, currency)} (${day.orders} orders)`}
+                            className={`w-full rounded-md transition-all ${
+                              day.isToday ? 'bg-[#F5A623]' : 'bg-[#463F36]'
+                            }`}
+                            style={{ height: `${heightPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] font-semibold text-[#8E8477]">{day.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#2E2923] pt-3">
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(sales.dailyReportText).catch(() => {});
+                      setCopiedReport(true);
+                      setTimeout(() => setCopiedReport(false), 2000);
+                    }}
+                    className="flex items-center gap-1.5 text-xs font-bold text-[#C9C0B5] hover:text-white"
+                  >
+                    {copiedReport ? <Check className="h-3.5 w-3.5 text-[#2EC492]" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedReport ? 'Copied Report Text' : 'Copy WhatsApp Text'}
+                  </button>
+                  <a
+                    href={sales.whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#25D366] hover:underline"
+                  >
+                    Open in WhatsApp <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Live Alert Feed */}
+              <div className="mt-4 max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                {whatsappLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#2E2923] bg-[#13110E] p-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366]/15 text-[#25D366]">
+                        <MessageCircle className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-extrabold text-white">{log.title}</div>
+                        <div className="truncate text-[11px] text-[#9E9589]">{log.subtitle}</div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {log.amount_text && (
+                        <span
+                          className={`text-xs font-extrabold ${
+                            log.event_type === 'low_stock' ? 'text-[#F5A623]' : 'text-[#2EC492]'
+                          }`}
+                        >
+                          {log.amount_text}
+                        </span>
+                      )}
+                      <a
+                        href={`https://wa.me/${String(settingsForm.owner_whatsapp || '').replace(/[^\d]/g, '')}?text=${encodeURIComponent(log.message_body)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Send this alert on WhatsApp"
+                        className="rounded-full border border-[#2E2923] bg-[#1A1714] p-1.5 text-[#25D366] hover:border-[#25D366]/50"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Menu & Stock Control Preview matching Screenshot 12 */}
+            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">Menu &amp; stock control</h2>
+                  <p className="text-xs text-[#9E9589]">
+                    Instant live toggle syncs directly with customer table menus
+                  </p>
+                </div>
+                <button
+                  onClick={() => setTab('menu')}
+                  className="text-xs font-bold text-[#F5A623] hover:underline"
+                >
+                  Manage All →
+                </button>
+              </div>
+
+              <div className="mt-4 max-h-[430px] space-y-2.5 overflow-y-auto pr-1">
+                {menu.slice(0, 8).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#2E2923] bg-[#13110E] p-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="text-2xl">{item.emoji}</span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-white">{item.name}</div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span
+                            className={`font-semibold ${
+                              item.in_stock ? 'text-[#2EC492]' : 'text-red-400'
+                            }`}
+                          >
+                            {item.in_stock ? 'In stock' : 'Out of stock'}
+                          </span>
+                          <span className="text-[#6B6359]">·</span>
+                          <span
+                            className={
+                              item.stock_count <= Number(settingsForm.low_stock_threshold || 5)
+                                ? 'font-bold text-[#F5A623]'
+                                : 'text-[#9E9589]'
+                            }
+                          >
+                            {item.stock_count} left
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleStock(item)}
+                      aria-label={`Toggle stock for ${item.name}`}
+                      className={`relative h-7 w-13 shrink-0 rounded-full transition-colors ${
+                        item.in_stock ? 'bg-[#2EC492]' : 'bg-[#35302A]'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-all ${
+                          item.in_stock ? 'left-7' : 'left-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 2: LIVE MENU & STOCK CONTROL ================= */}
+      {tab === 'menu' && (
+        <div className="mt-6 space-y-6">
+          {/* Add New Dish Form */}
+          <form
+            onSubmit={handleAddDish}
+            className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5"
+          >
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+              <Plus className="h-4 w-4 text-[#F5A623]" /> Add New Menu Item (Updates Customer Menu Live)
+            </h2>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input
+                type="text"
+                required
+                placeholder="Dish name (e.g. Paneer Tikka)"
+                value={newDish.name}
+                onChange={(e) => setNewDish((d) => ({ ...d, name: e.target.value }))}
+                className="rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white placeholder-[#7D7469]"
+              />
+              <input
+                type="text"
+                placeholder="Short description"
+                value={newDish.description}
+                onChange={(e) => setNewDish((d) => ({ ...d, description: e.target.value }))}
+                className="rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white placeholder-[#7D7469]"
+              />
+              <input
+                type="text"
+                placeholder="Category (e.g. Starters)"
+                value={newDish.category}
+                onChange={(e) => setNewDish((d) => ({ ...d, category: e.target.value }))}
+                className="rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white placeholder-[#7D7469]"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  placeholder={`Price (${currency})`}
+                  value={newDish.price}
+                  onChange={(e) => setNewDish((d) => ({ ...d, price: e.target.value }))}
+                  className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white placeholder-[#7D7469]"
+                />
+                <input
+                  type="text"
+                  placeholder="Emoji"
+                  value={newDish.emoji}
+                  onChange={(e) => setNewDish((d) => ({ ...d, emoji: e.target.value }))}
+                  className="w-16 rounded-xl border border-[#2E2923] bg-[#13110E] px-2 py-2 text-center text-sm text-white"
+                />
+              </div>
+              <input
+                type="number"
+                min="1"
+                placeholder="Prep min"
+                value={newDish.prep_minutes}
+                onChange={(e) => setNewDish((d) => ({ ...d, prep_minutes: e.target.value }))}
+                className="rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Initial Stock Qty"
+                value={newDish.stock_count}
+                onChange={(e) => setNewDish((d) => ({ ...d, stock_count: e.target.value }))}
+                className="rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-sm text-white"
+              />
+              <label className="flex items-center gap-2 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs font-bold text-white">
+                <input
+                  type="checkbox"
+                  checked={newDish.is_veg}
+                  onChange={(e) => setNewDish((d) => ({ ...d, is_veg: e.target.checked }))}
+                  className="accent-[#2EC492]"
+                />
+                Pure Veg Item
+              </label>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#F5A623] px-4 py-2 text-xs font-extrabold text-[#141210] hover:bg-[#FFB636]"
+              >
+                + Add Dish to Live Menu
+              </button>
+            </div>
+          </form>
+
+          {/* Menu Inventory Table */}
+          <div className="space-y-2.5">
+            {menu.map((item) => {
+              const low = item.stock_count <= Number(settingsForm.low_stock_threshold || 5);
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4"
+                >
+                  <div className="flex min-w-[220px] flex-1 items-center gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#24201B] text-2xl">
+                      {item.emoji}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full ${
+                            item.is_veg ? 'bg-[#2EC492]' : 'bg-[#F47238]'
+                          }`}
+                        />
+                        <span className="text-sm font-extrabold text-white">{item.name}</span>
+                        <span className="rounded-full bg-[#24201B] px-2 py-0.5 text-[10px] font-semibold text-[#9E9589]">
+                          {item.category}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#9E9589]">{item.description}</p>
+                    </div>
+                  </div>
+
+                  {/* Price Editor */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-[#9E9589]">{currency}</span>
+                    <input
+                      type="number"
+                      defaultValue={item.price}
+                      onBlur={(e) => handlePriceUpdate(item, e.target.value)}
+                      className="w-20 rounded-xl border border-[#2E2923] bg-[#13110E] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#F5A623] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Stock Counter Controls */}
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-xs font-bold ${
+                        item.stock_count === 0
+                          ? 'text-red-400'
+                          : low
+                          ? 'text-[#F5A623]'
+                          : 'text-[#9E9589]'
+                      }`}
+                    >
+                      {low && <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />}
+                      Stock:
+                    </span>
+                    <button
+                      onClick={() => handleStockAdjust(item, -1)}
+                      className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
+                    >
+                      -
+                    </button>
+                    <span className="min-w-7 text-center font-mono text-xs font-extrabold text-white">
+                      {item.stock_count}
+                    </span>
+                    <button
+                      onClick={() => handleStockAdjust(item, 1)}
+                      className="h-7 w-7 rounded-lg border border-[#2E2923] bg-[#13110E] text-xs font-bold text-white hover:border-[#F5A623]"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  {/* In Stock Switch + Delete */}
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => handleToggleStock(item)}
+                      className={`relative h-7 w-13 rounded-full transition-colors ${
+                        item.in_stock ? 'bg-[#2EC492]' : 'bg-[#35302A]'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-all ${
+                          item.in_stock ? 'left-7' : 'left-1'
+                        }`}
+                      />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteDish(item)}
+                      title="Delete item"
+                      className="rounded-xl border border-[#2E2923] p-2 text-[#9E9589] hover:border-red-500/40 hover:text-red-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 3: TABLES & UNIQUE QR CODES ================= */}
+      {tab === 'tables' && (
+        <div className="mt-6 space-y-6">
+          <div className="no-print flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+            <form onSubmit={handleAddTable} className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="text"
+                required
+                placeholder="Code (e.g. T09)"
+                value={newTable.code}
+                onChange={(e) => setNewTable((t) => ({ ...t, code: e.target.value }))}
+                className="w-28 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                placeholder="Label (Table 09)"
+                value={newTable.label}
+                onChange={(e) => setNewTable((t) => ({ ...t, label: e.target.value }))}
+                className="w-36 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                placeholder="Zone (Patio)"
+                value={newTable.zone}
+                onChange={(e) => setNewTable((t) => ({ ...t, zone: e.target.value }))}
+                className="w-32 rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#F5A623] px-4 py-2 text-xs font-extrabold text-[#141210]"
+              >
+                + Add Table QR
+              </button>
+            </form>
+
+            <button
+              onClick={() => window.print()}
+              className="flex items-center gap-1.5 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-4 py-2 text-xs font-bold text-[#F5A623]"
+            >
+              <Printer className="h-4 w-4" /> Print All Table QR Cards
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {tables.map((t) => (
+              <div
+                key={t.code}
+                className="flex flex-col justify-between rounded-3xl border border-[#2E2923] bg-[#1A1714] p-4 text-center"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-xs font-extrabold text-[#F5A623]">
+                      {t.code}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        t.allPaid
+                          ? 'bg-[#2EC492]/20 text-[#2EC492]'
+                          : t.activeOrdersCount > 0
+                          ? 'bg-[#F5A623]/20 text-[#F5A623]'
+                          : 'bg-[#24201B] text-[#9E9589]'
+                      }`}
+                    >
+                      {t.allPaid ? 'Paid' : t.latestStatus}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-2 text-base font-extrabold text-white">{t.label}</h3>
+                  <p className="text-[11px] text-[#9E9589]">
+                    {t.zone} · {t.seats} seats
+                  </p>
+
+                  {/* Scannable Unique Table QR Code */}
+                  <div className="mx-auto mt-3 w-fit rounded-2xl bg-[#FFFDF8] p-2.5 shadow-md">
+                    <QrImage
+                      value={t.qrUrl || `${window.location.origin}/table/${t.code}`}
+                      alt={`QR code for ${t.label}`}
+                      className="h-36 w-36"
+                    />
+                  </div>
+                  <div className="mt-2 truncate font-mono text-[10px] text-[#9E9589]">
+                    Scan to order · {t.code}
+                  </div>
+                </div>
+
+                {/* Live Table Session Summary & Controls */}
+                <div className="no-print mt-3 space-y-2 border-t border-[#2E2923] pt-3">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-[#9E9589]">Session Bill</span>
+                    <span className="font-extrabold text-white">
+                      {formatMoney(t.totalSessionBill, currency)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => navigate(`/table/${t.code}`)}
+                      className="flex items-center justify-center gap-1 rounded-xl bg-[#F5A623] py-2 text-[11px] font-extrabold text-[#141210]"
+                    >
+                      <Utensils className="h-3 w-3" /> Open Menu
+                    </button>
+                    <button
+                      onClick={() =>
+                        downloadQrPng(
+                          t.qrUrl || `${window.location.origin}/table/${t.code}`,
+                          `QR-${t.code}.png`
+                        )
+                      }
+                      className="flex items-center justify-center gap-1 rounded-xl border border-[#2E2923] bg-[#13110E] py-2 text-[11px] font-bold text-[#F5EFE6]"
+                    >
+                      <Download className="h-3 w-3" /> PNG QR
+                    </button>
+                  </div>
+
+                  {t.hasPendingPay && (
+                    <button
+                      onClick={() => handleConfirmPayment(t.code)}
+                      className="w-full rounded-xl bg-[#2EC492] py-1.5 text-[11px] font-extrabold text-[#0E1713]"
+                    >
+                      Confirm Bill Paid ✓
+                    </button>
+                  )}
+
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => handleClearTable(t.code)}
+                      className="flex-1 rounded-xl border border-[#2E2923] bg-[#13110E] py-1.5 text-[11px] font-bold text-[#C9C0B5] hover:border-[#2EC492]/50"
+                    >
+                      Reset / Next Guest
+                    </button>
+                    <button
+                      onClick={() => handleDeleteTable(t.code)}
+                      title="Delete table"
+                      className="rounded-xl border border-[#2E2923] px-2.5 py-1.5 text-[#9E9589] hover:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 4: ORDERS & GUEST REVIEWS ================= */}
+      {tab === 'orders' && (
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="space-y-3 lg:col-span-2">
+            <h2 className="text-base font-extrabold text-white">Recent Orders Today</h2>
+            {orders.map((ord) => (
+              <div
+                key={ord.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-white">#{ord.order_number}</span>
+                    <span className="rounded-md bg-[#24201B] px-2 py-0.5 text-xs font-bold text-[#F5A623]">
+                      {ord.table_code}
+                    </span>
+                    <span className="rounded-full border border-[#2E2923] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#2EC492]">
+                      {ord.status}
+                    </span>
+                    <span className="rounded-full bg-[#13110E] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#9E9589]">
+                      {ord.payment_status}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#C9C0B5]">
+                    {ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="text-sm font-black text-white">
+                    {formatMoney(ord.total_amount, currency)}
+                  </div>
+                  <div className="text-[11px] text-[#9E9589]">
+                    {new Date(ord.created_at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            <h2 className="text-base font-extrabold text-white">Guest Reviews</h2>
+            {recentReviews.length === 0 ? (
+              <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-5 text-center text-xs text-[#9E9589]">
+                No guest reviews submitted yet today.
+              </div>
+            ) : (
+              recentReviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-md bg-[#24201B] px-2 py-0.5 text-xs font-bold text-[#F5A623]">
+                      {rev.table_code}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({ length: rev.rating }).map((_, i) => (
+                        <Star key={i} className="h-3.5 w-3.5 fill-[#F5A623] text-[#F5A623]" />
+                      ))}
+                    </div>
+                  </div>
+                  {rev.tags?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {rev.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-[#24201B] px-2 py-0.5 text-[10px] font-semibold text-[#E6DFD5]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {rev.comment && (
+                    <p className="mt-2 text-xs text-[#C9C0B5]">&ldquo;{rev.comment}&rdquo;</p>
+                  )}
+                  {rev.clicked_google ? (
+                    <div className="mt-2 text-[10px] font-bold text-[#2EC492]">
+                      ✓ Clicked Google Review Link
+                    </div>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 5: PAYMENT QR & SETTINGS ================= */}
+      {tab === 'settings' && (
+        <form onSubmit={handleSaveSettings} className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="space-y-4 rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+              <Store className="h-4 w-4 text-[#F5A623]" /> Restaurant &amp; Operations
+            </h2>
+
+            <Field
+              label="Restaurant Name"
+              value={settingsForm.restaurant_name || ''}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_name: v }))}
+            />
+            <Field
+              label="Tagline"
+              value={settingsForm.tagline || ''}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, tagline: v }))}
+            />
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#9E9589]">Currency</label>
+                <select
+                  value={settingsForm.currency || 'Rs'}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, currency: e.target.value }))}
+                  className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white"
+                >
+                  <option value="Rs">Rs</option>
+                  <option value="₹">₹ (INR)</option>
+                </select>
+              </div>
+              <Field
+                label="Tax / GST (%)"
+                type="number"
+                value={settingsForm.tax_rate || '5'}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, tax_rate: v }))}
+              />
+              <Field
+                label="Staff On Shift"
+                type="number"
+                value={settingsForm.staff_on_shift || '12'}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, staff_on_shift: v }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="Guest WiFi Network"
+                value={settingsForm.wifi_ssid || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, wifi_ssid: v }))}
+              />
+              <Field
+                label="Guest WiFi Password"
+                value={settingsForm.wifi_password || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, wifi_password: v }))}
+              />
+            </div>
+
+            <Field
+              label="Google Review Link (opens from 'How was your meal?')"
+              value={settingsForm.google_review_url || ''}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, google_review_url: v }))}
+            />
+          </div>
+
+          <div className="space-y-4 rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+              <QrCode className="h-4 w-4 text-[#F5A623]" /> Owner Payment QR &amp; WhatsApp
+            </h2>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="Owner UPI ID (for dynamic bill QR)"
+                value={settingsForm.owner_upi_id || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_upi_id: v }))}
+              />
+              <Field
+                label="UPI Payee Name"
+                value={settingsForm.owner_upi_name || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_upi_name: v }))}
+              />
+            </div>
+
+            {/* Optional Custom Payment QR Code Image Upload */}
+            <div className="rounded-2xl border border-[#2E2923] bg-[#13110E] p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    Custom Owner Payment QR Image (Optional)
+                  </div>
+                  <div className="text-[11px] text-[#9E9589]">
+                    Upload your GPay/PhonePe/Paytm QR photo, or leave blank to auto-generate exact-bill UPI QR.
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-full bg-[#24201B] px-3 py-1.5 text-xs font-bold text-[#F5A623] hover:bg-[#312B24]">
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload QR
+                  <input type="file" accept="image/*" onChange={handleQrImageUpload} className="hidden" />
+                </label>
+              </div>
+              {settingsForm.owner_qr_image && (
+                <div className="mt-3 flex items-center gap-3">
+                  <img
+                    src={settingsForm.owner_qr_image}
+                    alt="Uploaded Owner QR"
+                    className="h-20 w-20 rounded-xl bg-white p-1 object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSettingsForm((s) => ({ ...s, owner_qr_image: '' }))}
+                    className="text-xs font-bold text-red-400 hover:underline"
+                  >
+                    Remove Custom QR (Use Dynamic UPI QR)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <Field
+              label="Owner WhatsApp Number (with country code, e.g. +919876543210)"
+              value={settingsForm.owner_whatsapp || ''}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, owner_whatsapp: v }))}
+            />
+            <Field
+              label="Low Stock Alert Threshold (portions)"
+              type="number"
+              value={settingsForm.low_stock_threshold || '5'}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, low_stock_threshold: v }))}
+            />
+            <Field
+              label="WhatsApp Webhook URL (Optional auto-push endpoint)"
+              value={settingsForm.whatsapp_webhook_url || ''}
+              onChange={(v) => setSettingsForm((s) => ({ ...s, whatsapp_webhook_url: v }))}
+            />
+
+            <button
+              type="submit"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F5A623] py-3 text-xs font-extrabold text-[#141210] shadow-lg hover:bg-[#FFB636]"
+            >
+              <Save className="h-4 w-4" /> Save All Restaurant Settings
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, type = 'text' }) {
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-semibold text-[#9E9589]">{label}</label>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white placeholder-[#6E655A] focus:border-[#F5A623] focus:outline-none"
+      />
+    </div>
+  );
+}

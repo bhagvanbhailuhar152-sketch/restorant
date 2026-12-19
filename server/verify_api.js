@@ -1,0 +1,171 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const testDb = path.join(os.tmpdir(), `restaurant-test-${Date.now()}.db`);
+const port = 3099;
+const baseUrl = `http://127.0.0.1:${port}`;
+
+async function waitForServer(timeoutMs = 8000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const r = await fetch(`${baseUrl}/api/settings`);
+      if (r.ok) return;
+    } catch {
+      // wait
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Server failed to start in time');
+}
+
+async function api(method, pathUrl, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(`${baseUrl}${pathUrl}`, opts);
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function run() {
+  const child = spawn(process.execPath, [path.join(__dirname, 'index.js')], {
+    env: { ...process.env, PORT: String(port), DB_PATH: testDb },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await waitForServer();
+
+    // 1. Check tables & unique QR generation
+    const tablesRes = await api('GET', '/api/tables');
+    assert.equal(tablesRes.status, 200);
+    assert.ok(tablesRes.data.length >= 6, 'Expected seeded tables');
+    const qrRes = await api('GET', '/api/tables/T08/qr?format=dataurl');
+    assert.equal(qrRes.status, 200);
+    assert.ok(qrRes.data.dataUrl.startsWith('data:image/png;base64,'));
+    assert.ok(qrRes.data.url.endsWith('/table/T08'));
+
+    // 2. Check customer table state & menu
+    const t8State = await api('GET', '/api/tables/T08/state');
+    assert.equal(t8State.status, 200);
+    assert.ok(t8State.data.menu.length >= 10);
+    const burger = t8State.data.menu.find((m) => m.name === 'Beef Burger');
+    const lemonade = t8State.data.menu.find((m) => m.name === 'Mint Lemonade');
+    assert.ok(burger && lemonade);
+
+    // 3. Place direct order on T08
+    const orderRes = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      notes: 'Less ice please',
+      items: [
+        { menuItemId: burger.id, quantity: 2 },
+        { menuItemId: lemonade.id, quantity: 1 },
+      ],
+    });
+    assert.equal(orderRes.status, 201);
+    assert.equal(orderRes.data.table_code, 'T08');
+    assert.equal(orderRes.data.status, 'received');
+    assert.equal(orderRes.data.subtotal, burger.price * 2 + lemonade.price);
+    const orderId = orderRes.data.id;
+
+    // 4. Verify Kitchen Display sees it & transition through stages
+    const kds1 = await api('GET', '/api/orders?scope=kitchen');
+    assert.ok(kds1.data.some((o) => o.id === orderId && o.status === 'received'));
+
+    const prepRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'preparing' });
+    assert.equal(prepRes.status, 200);
+    assert.equal(prepRes.data.status, 'preparing');
+
+    const readyRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'ready' });
+    assert.equal(readyRes.status, 200);
+    assert.equal(readyRes.data.status, 'ready');
+
+    const servedRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'served' });
+    assert.equal(servedRes.status, 200);
+    assert.equal(servedRes.data.status, 'served');
+
+    // 5. Call a waiter & attend
+    const callRes = await api('POST', '/api/waiter-calls', { tableCode: 'T08', reason: 'Water' });
+    assert.equal(callRes.status, 201);
+    const attendRes = await api('PATCH', `/api/waiter-calls/${callRes.data.id}/attend`, {});
+    assert.equal(attendRes.status, 200);
+    assert.equal(attendRes.data.status, 'attended');
+
+    // 6. Customer bill + Online Owner QR + Owner confirm
+    const billState = await api('GET', '/api/tables/T08/state');
+    assert.equal(billState.data.bill.hasOrders, true);
+    assert.ok(billState.data.bill.upiUri.startsWith('upi://pay?'));
+    const upiQr = await api('GET', `/api/qr/generate?text=${encodeURIComponent(billState.data.bill.upiUri)}`);
+    assert.equal(upiQr.status, 200);
+    assert.ok(upiQr.data.dataUrl.startsWith('data:image/png;base64,'));
+
+    const payOnline = await api('POST', '/api/tables/T08/pay', { method: 'online', ref: '8842' });
+    assert.equal(payOnline.status, 200);
+    assert.equal(payOnline.data.status, 'pending_verification');
+
+    const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {});
+    assert.equal(confirmPay.status, 200);
+
+    // 7. Stock control toggle
+    const toggleOff = await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 0 });
+    assert.equal(toggleOff.data.in_stock, 0);
+    const blockedOrder = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(blockedOrder.status, 400);
+    await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 1 });
+
+    // 8. Owner overview & WhatsApp daily sales report
+    const ov = await api('GET', '/api/owner/overview');
+    assert.equal(ov.status, 200);
+    assert.ok(ov.data.kpis.ordersToday >= 1);
+    assert.ok(ov.data.sales.whatsappUrl.includes('wa.me/'));
+
+    const waReport = await api('POST', '/api/owner/send-daily-report', {});
+    assert.equal(waReport.status, 200);
+    assert.ok(waReport.data.dailyReportText.includes('Daily Sales Report'));
+
+    // 9. Post-meal review
+    const revRes = await api('POST', '/api/reviews', {
+      tableCode: 'T08',
+      rating: 5,
+      tags: ['Tasty food', 'Fast service'],
+      comment: 'Loved the QR ordering!',
+      clickedGoogle: true,
+    });
+    assert.equal(revRes.status, 201);
+    assert.equal(revRes.data.rating, 5);
+
+    // 10. Clear table for next guest
+    const clr = await api('POST', '/api/tables/T08/clear', {});
+    assert.equal(clr.status, 200);
+    const postClear = await api('GET', '/api/tables/T08/state');
+    assert.equal(postClear.data.orders.length, 0);
+
+    // 11. HTML fallback serves built dist/index.html
+    const htmlRes = await fetch(`${baseUrl}/table/T05`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes('<div id="root"></div>'));
+
+    console.log('ALL END-TO-END API & WORKFLOW ASSERTIONS PASSED!');
+  } finally {
+    child.kill();
+    try {
+      for (const ext of ['', '-wal', '-shm']) {
+        if (fs.existsSync(testDb + ext)) fs.unlinkSync(testDb + ext);
+      }
+    } catch {
+      // ignore cleanup lock
+    }
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

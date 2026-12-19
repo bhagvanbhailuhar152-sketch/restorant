@@ -1,0 +1,769 @@
+import QRCode from 'qrcode';
+
+const STORAGE_KEY = 'smartqr_restaurant_state_v1';
+const CHANNEL_NAME = 'smartqr_restaurant_events';
+
+const localListeners = new Set();
+let bc = null;
+
+if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+  try {
+    bc = new BroadcastChannel(CHANNEL_NAME);
+    bc.onmessage = (e) => {
+      const { event, payload } = e.data || {};
+      for (const fn of localListeners) fn(event, payload);
+    };
+  } catch {
+    bc = null;
+  }
+}
+
+export function subscribeStaticEvents(fn) {
+  localListeners.add(fn);
+  return () => localListeners.delete(fn);
+}
+
+function emitStaticEvent(event, payload = {}) {
+  for (const fn of localListeners) fn(event, payload);
+  try {
+    bc?.postMessage({ event, payload });
+  } catch {
+    // ignore
+  }
+}
+
+function randId() {
+  return Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 6);
+}
+
+function formatMoney(amount, currency = 'Rs') {
+  const num = Math.round(Number(amount) || 0);
+  const formatted = num.toLocaleString('en-IN');
+  return currency === '₹' ? `₹${formatted}` : `${currency} ${formatted}`;
+}
+
+function buildWaLink(phone, message) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const encoded = encodeURIComponent(message);
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+function getStaticBaseUrl() {
+  if (typeof window === 'undefined') return 'http://localhost:3000/#';
+  const cleanPath = window.location.pathname.replace(/\/$/, '');
+  return `${window.location.origin}${cleanPath}/#`;
+}
+
+function createInitialState() {
+  const now = Date.now();
+  const iso = (offset) => new Date(now + offset).toISOString();
+
+  const tables = [
+    ['T01', 'Table 01', 4, 'Main Hall'],
+    ['T02', 'Table 02', 4, 'Main Hall'],
+    ['T03', 'Table 03', 2, 'Window'],
+    ['T04', 'Table 04', 4, 'Main Hall'],
+    ['T05', 'Table 05', 4, 'Lounge'],
+    ['T06', 'Table 06', 6, 'Family Booth'],
+    ['T07', 'Table 07', 4, 'Patio'],
+    ['T08', 'Table 08', 6, 'Patio'],
+  ].map(([code, label, seats, zone], idx) => ({
+    id: idx + 1,
+    code,
+    label,
+    seats,
+    zone,
+    active_session_id: randId(),
+    created_at: iso(-86400000),
+  }));
+
+  const menu = [
+    ['Beef Burger', 'Smash patty, cheddar, house sauce', 'Burgers & Rolls', 890, '🍔', 0, 15, 1, 24],
+    ['Crispy Paneer Burger', 'Spiced cottage cheese, herb mayo, brioche', 'Burgers & Rolls', 340, '🍔', 1, 14, 1, 30],
+    ['Seekh Roll', 'Chutney, crisp onions, flaky paratha', 'Burgers & Rolls', 590, '🌯', 0, 12, 1, 20],
+    ['Paneer Tikka Roll', 'Charred paneer, mint chutney, onions', 'Burgers & Rolls', 290, '🌯', 1, 12, 1, 28],
+    ['Chicken Karahi', 'Half portion · tomato, ginger, fresh coriander', 'Mains & Curries', 1450, '🥘', 0, 22, 1, 14],
+    ['Royal Paneer Handi', 'Rich cashew gravy, roasted spices', 'Mains & Curries', 480, '🥘', 1, 18, 1, 22],
+    ['Dum Biryani', 'Fragrant basmati rice, saffron, raita', 'Mains & Curries', 650, '🍛', 0, 18, 1, 18],
+    ['Veg Hyderabadi Biryani', 'Slow-cooked aromatics, paneer & herbs', 'Mains & Curries', 420, '🍛', 1, 16, 1, 25],
+    ['Wood-Fired Pizza', 'San Marzano tomato, fresh mozzarella, basil', 'Pizzas', 780, '🍕', 1, 16, 1, 16],
+    ['Peri-Peri Paneer Pizza', 'Charred peppers, jalapenos, cheddar', 'Pizzas', 840, '🍕', 1, 17, 1, 15],
+    ['Mint Lemonade', 'Fresh and chilled with crushed mint', 'Drinks', 290, '🍹', 1, 5, 1, 4],
+    ['Mango Lassi', 'Thick churned yogurt, kesar mango pulp', 'Drinks', 220, '🥤', 1, 5, 1, 26],
+    ['Berry Cooler', 'Sparkling wild berry & lime fizz', 'Drinks', 260, '🧊', 1, 5, 1, 19],
+    ['Masala Chaas', 'Roasted cumin, coriander, chilled buttermilk', 'Drinks', 140, '🥛', 1, 4, 1, 35],
+    ['Sizzling Brownie', 'Warm dark chocolate fudge, vanilla scoop', 'Desserts', 360, '🍫', 1, 10, 1, 14],
+  ].map(([name, description, category, price, emoji, is_veg, prep_minutes, in_stock, stock_count], idx) => ({
+    id: idx + 1,
+    name,
+    description,
+    category,
+    price,
+    emoji,
+    is_veg,
+    prep_minutes,
+    in_stock,
+    stock_count,
+    sort_order: idx + 1,
+    created_at: iso(-86400000),
+  }));
+
+  const findSession = (code) => tables.find((t) => t.code === code)?.active_session_id || randId();
+  const findMenu = (name) => menu.find((m) => m.name === name);
+
+  let nextItemId = 1;
+  const makeOrder = (id, order_number, table_code, session_id, status, offset, rawItems, payMethod = null, payStatus = 'unpaid') => {
+    const items = rawItems.map(([name, unit_price, quantity]) => ({
+      id: nextItemId++,
+      order_id: id,
+      menu_item_id: findMenu(name)?.id || null,
+      item_name: name,
+      unit_price,
+      quantity,
+      line_total: unit_price * quantity,
+    }));
+    const subtotal = items.reduce((s, i) => s + i.line_total, 0);
+    const tax_amount = Math.round(subtotal * 0.05);
+    return {
+      id,
+      order_number,
+      table_code,
+      session_id,
+      status,
+      notes: '',
+      subtotal,
+      tax_amount,
+      total_amount: subtotal + tax_amount,
+      estimated_minutes: 18,
+      payment_method: payMethod,
+      payment_status: payStatus,
+      payment_ref: '',
+      created_at: iso(offset),
+      received_at: iso(offset + 5000),
+      preparing_at: ['preparing', 'ready', 'served'].includes(status) ? iso(offset + 90000) : null,
+      ready_at: ['ready', 'served'].includes(status) ? iso(offset + 540000) : null,
+      served_at: status === 'served' ? iso(offset + 720000) : null,
+      paid_at: payStatus === 'paid' ? iso(offset + 1200000) : null,
+      items,
+    };
+  };
+
+  const orders = [
+    makeOrder(1, 121, 'T03', 'hist-121', 'served', -3 * 3600 * 1000, [['Wood-Fired Pizza', 780, 1], ['Mint Lemonade', 290, 2]], 'online', 'paid'),
+    makeOrder(2, 122, 'T04', 'hist-122', 'served', -2 * 3600 * 1000, [['Chicken Karahi', 1450, 1], ['Seekh Roll', 590, 2], ['Mango Lassi', 220, 2]], 'cash', 'paid'),
+    makeOrder(3, 124, 'T01', findSession('T01'), 'ready', -11 * 60 * 1000, [['Wood-Fired Pizza', 780, 1], ['Berry Cooler', 260, 1]]),
+    makeOrder(4, 126, 'T02', findSession('T02'), 'preparing', -6 * 60 * 1000, [['Dum Biryani', 650, 2], ['Mango Lassi', 220, 1]]),
+    makeOrder(5, 128, 'T05', findSession('T05'), 'received', -90 * 1000, [['Beef Burger', 890, 2], ['Mint Lemonade', 290, 1]]),
+    makeOrder(6, 129, 'T07', findSession('T07'), 'received', -30 * 1000, [['Chicken Karahi', 1450, 1], ['Seekh Roll', 590, 1], ['Mint Lemonade', 290, 1]]),
+  ];
+
+  return {
+    settings: {
+      restaurant_name: 'Amber Hearth Kitchen',
+      tagline: 'Scan · Order · Enjoy',
+      currency: 'Rs',
+      tax_rate: '5',
+      staff_on_shift: '12',
+      wifi_ssid: 'Guest_Dining',
+      wifi_password: 'welcome2table',
+      owner_whatsapp: '+919876543210',
+      owner_upi_id: 'amberhearth@okaxis',
+      owner_upi_name: 'Amber Hearth Kitchen',
+      owner_qr_image: '',
+      google_review_url: 'https://www.google.com/maps',
+      whatsapp_webhook_url: '',
+      low_stock_threshold: '5',
+    },
+    tables,
+    menu,
+    orders,
+    waiter_calls: [],
+    whatsapp_logs: [
+      {
+        id: 1,
+        event_type: 'new_order',
+        title: 'New order #129 · Table 07',
+        subtitle: '1× Chicken Karahi, 1× Seekh Roll, 1× Mint Lemonade',
+        amount_text: 'Rs 2,447',
+        message_body: '🍽️ *New Order #129* (Table 07)\n• 1× Chicken Karahi\n• 1× Seekh Roll\n• 1× Mint Lemonade\nTotal: Rs 2,447',
+        delivery_status: 'ready',
+        created_at: iso(-30 * 1000),
+      },
+      {
+        id: 2,
+        event_type: 'low_stock',
+        title: 'Low stock: Mint Lemonade',
+        subtitle: '4 portions left',
+        amount_text: 'LOW STOCK',
+        message_body: '⚠️ *Low Stock Alert*: Mint Lemonade has only 4 portions left!',
+        delivery_status: 'ready',
+        created_at: iso(-120 * 1000),
+      },
+    ],
+    reviews: [],
+    seq: {
+      tableId: tables.length + 1,
+      menuId: menu.length + 1,
+      orderId: orders.length + 1,
+      orderNumber: 130,
+      orderItemId: nextItemId,
+      callId: 1,
+      waId: 3,
+      reviewId: 1,
+    },
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  const init = createInitialState();
+  saveState(init);
+  return init;
+}
+
+function saveState(st) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function computeSales(st) {
+  const currency = st.settings.currency || 'Rs';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayOrders = st.orders.filter(
+    (o) => o.created_at.slice(0, 10) === todayStr && o.status !== 'cancelled'
+  );
+  const ordersToday = todayOrders.length;
+  const todayRevenue = todayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const onlineRevenue = todayOrders
+    .filter((o) => o.payment_method === 'online' && o.payment_status === 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const cashRevenue = todayOrders
+    .filter((o) => (o.payment_method === 'cash' || o.payment_method === 'counter') && o.payment_status === 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+
+  const itemStats = new Map();
+  for (const o of todayOrders) {
+    for (const it of o.items) {
+      const prev = itemStats.get(it.item_name) || { item_name: it.item_name, qty: 0, revenue: 0 };
+      prev.qty += it.quantity;
+      prev.revenue += it.line_total;
+      itemStats.set(it.item_name, prev);
+    }
+  }
+  const topItems = Array.from(itemStats.values()).sort((a, b) => b.qty - a.qty).slice(0, 5);
+
+  const sevenDaySales = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-US', { weekday: 'short' });
+    const dayOrds = st.orders.filter((o) => o.created_at.slice(0, 10) === key && o.status !== 'cancelled');
+    sevenDaySales.push({
+      date: key,
+      label,
+      total: dayOrds.reduce((s, o) => s + Number(o.total_amount || 0), 0),
+      orders: dayOrds.length,
+      isToday: i === 0,
+    });
+  }
+
+  const avgOrder = ordersToday > 0 ? Math.round(todayRevenue / ordersToday) : 0;
+  const topLine = topItems.length
+    ? topItems.map((t, idx) => `${idx + 1}. ${t.item_name} (${t.qty}×)`).join('\n')
+    : 'No items sold yet today';
+
+  const dailyReportText = [
+    `📊 *${st.settings.restaurant_name} — Daily Sales Report*`,
+    `📅 Date: ${todayStr}`,
+    `🧾 Total Orders: ${ordersToday}`,
+    `💰 Total Sales: ${formatMoney(todayRevenue, currency)}`,
+    `💳 Online Paid: ${formatMoney(onlineRevenue, currency)}`,
+    `💵 Cash/Counter Paid: ${formatMoney(cashRevenue, currency)}`,
+    `📈 Avg Order Value: ${formatMoney(avgOrder, currency)}`,
+    ``,
+    `🔥 *Top Selling Items:*`,
+    topLine,
+  ].join('\n');
+
+  return {
+    ordersToday,
+    todayRevenue,
+    onlineRevenue,
+    cashRevenue,
+    avgOrder,
+    topItems,
+    sevenDaySales,
+    dailyReportText,
+    whatsappUrl: buildWaLink(st.settings.owner_whatsapp, dailyReportText),
+  };
+}
+
+export async function handleStaticRequest(method, rawUrl, body = {}) {
+  const urlObj = new URL(rawUrl, 'http://localhost');
+  const pathname = urlObj.pathname;
+  const st = loadState();
+  const baseQrRoot = getStaticBaseUrl();
+
+  // --- Settings ---
+  if (pathname === '/api/settings' && method === 'GET') {
+    return st.settings;
+  }
+  if (pathname === '/api/settings' && method === 'PATCH') {
+    st.settings = { ...st.settings, ...body };
+    saveState(st);
+    emitStaticEvent('settings_updated', st.settings);
+    return st.settings;
+  }
+
+  // --- QR generate ---
+  if (pathname === '/api/qr/generate' && method === 'GET') {
+    const text = urlObj.searchParams.get('text') || '';
+    const dataUrl = await QRCode.toDataURL(text, {
+      width: 420,
+      margin: 2,
+      color: { dark: '#141210', light: '#FFFFFF' },
+    });
+    return { dataUrl, text };
+  }
+
+  // --- Menu ---
+  if (pathname === '/api/menu' && method === 'GET') {
+    return [...st.menu].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  }
+  if (pathname === '/api/menu' && method === 'POST') {
+    const item = {
+      id: st.seq.menuId++,
+      name: String(body.name || '').trim(),
+      description: String(body.description || '').trim(),
+      category: String(body.category || 'Mains').trim(),
+      price: Number(body.price),
+      emoji: body.emoji || '🍽️',
+      is_veg: body.is_veg ? 1 : 0,
+      prep_minutes: Math.max(1, Number(body.prep_minutes) || 15),
+      in_stock: body.in_stock === 0 ? 0 : 1,
+      stock_count: Math.max(0, Number(body.stock_count) || 20),
+      sort_order: st.menu.length + 1,
+      created_at: new Date().toISOString(),
+    };
+    st.menu.push(item);
+    saveState(st);
+    emitStaticEvent('menu_updated', item);
+    return item;
+  }
+  const menuMatch = pathname.match(/^\/api\/menu\/(\d+)$/);
+  if (menuMatch && method === 'PATCH') {
+    const id = Number(menuMatch[1]);
+    const item = st.menu.find((m) => m.id === id);
+    if (!item) throw new Error('Menu item not found');
+    Object.assign(item, body);
+    saveState(st);
+    emitStaticEvent('menu_updated', item);
+    return item;
+  }
+  if (menuMatch && method === 'DELETE') {
+    const id = Number(menuMatch[1]);
+    st.menu = st.menu.filter((m) => m.id !== id);
+    saveState(st);
+    emitStaticEvent('menu_updated', { id, deleted: true });
+    return { ok: true };
+  }
+
+  // --- Tables ---
+  if (pathname === '/api/tables' && method === 'GET') {
+    return st.tables.map((t) => {
+      const orders = st.orders
+        .filter((o) => o.table_code === t.code && o.session_id === t.active_session_id && o.status !== 'cancelled')
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const pendingCalls = st.waiter_calls.filter((c) => c.table_code === t.code && c.status === 'pending').length;
+      const unpaidTotal = orders.filter((o) => o.payment_status !== 'paid').reduce((s, o) => s + o.total_amount, 0);
+      const totalSessionBill = orders.reduce((s, o) => s + o.total_amount, 0);
+      const latest = orders[0] || null;
+      return {
+        ...t,
+        qrUrl: `${baseQrRoot}/table/${t.code}`,
+        ordersCount: orders.length,
+        activeOrdersCount: orders.filter((o) => o.status !== 'served').length,
+        latestStatus: latest ? latest.status : 'idle',
+        latestOrderNumber: latest ? latest.order_number : null,
+        paymentStatus: latest ? latest.payment_status : 'unpaid',
+        paymentMethod: latest ? latest.payment_method : null,
+        allPaid: orders.length > 0 && orders.every((o) => o.payment_status === 'paid'),
+        hasPendingPay: orders.some((o) => o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash'),
+        unpaidTotal,
+        totalSessionBill,
+        pendingWaiterCalls: pendingCalls,
+      };
+    });
+  }
+  if (pathname === '/api/tables' && method === 'POST') {
+    const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!code) throw new Error('Table code required');
+    if (st.tables.some((t) => t.code === code)) throw new Error(`Table ${code} already exists`);
+    const created = {
+      id: st.seq.tableId++,
+      code,
+      label: body.label || `Table ${code.replace(/^T/, '')}`,
+      seats: Number(body.seats) || 4,
+      zone: body.zone || 'Main Hall',
+      active_session_id: randId(),
+      created_at: new Date().toISOString(),
+    };
+    st.tables.push(created);
+    saveState(st);
+    emitStaticEvent('table_updated', created);
+    return created;
+  }
+
+  const tableActionMatch = pathname.match(/^\/api\/tables\/([^/]+)\/(state|clear|pay|confirm-payment)$/);
+  if (tableActionMatch) {
+    const code = decodeURIComponent(tableActionMatch[1]).toUpperCase();
+    const action = tableActionMatch[2];
+    const table = st.tables.find((t) => t.code === code);
+    if (!table) throw new Error(`Table ${code} not found`);
+
+    if (action === 'state' && method === 'GET') {
+      const orders = st.orders
+        .filter((o) => o.table_code === code && o.session_id === table.active_session_id && o.status !== 'cancelled')
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const pendingWaiterCall = st.waiter_calls.find((c) => c.table_code === code && c.status === 'pending') || null;
+      const review = st.reviews.find((r) => r.table_code === code && r.session_id === table.active_session_id) || null;
+
+      const itemMap = new Map();
+      let subtotal = 0;
+      let taxAmount = 0;
+      let totalAmount = 0;
+      for (const ord of orders) {
+        subtotal += ord.subtotal;
+        taxAmount += ord.tax_amount;
+        totalAmount += ord.total_amount;
+        for (const it of ord.items) {
+          const key = `${it.item_name}::${it.unit_price}`;
+          const prev = itemMap.get(key) || { item_name: it.item_name, unit_price: it.unit_price, quantity: 0, line_total: 0 };
+          prev.quantity += it.quantity;
+          prev.line_total += it.line_total;
+          itemMap.set(key, prev);
+        }
+      }
+      const allPaid = orders.length > 0 && orders.every((o) => o.payment_status === 'paid');
+      const latest = orders[0];
+      const orderNums = orders.map((o) => `#${o.order_number}`).reverse();
+      const upiId = (st.settings.owner_upi_id || '').trim();
+      const upiUri = upiId
+        ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(st.settings.owner_upi_name || st.settings.restaurant_name)}&am=${totalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`${table.label} ${orderNums.join(',')}`.trim())}`
+        : '';
+
+      return {
+        table: { ...table, qrUrl: `${baseQrRoot}/table/${table.code}` },
+        settings: st.settings,
+        menu: st.menu,
+        orders,
+        pendingWaiterCall,
+        reviewed: Boolean(review),
+        review,
+        bill: {
+          orderNumbers: orderNums,
+          items: Array.from(itemMap.values()),
+          subtotal,
+          taxRate: Number(st.settings.tax_rate || 5),
+          taxAmount,
+          totalAmount,
+          allPaid,
+          hasOrders: orders.length > 0,
+          paymentMethod: latest?.payment_method || null,
+          paymentStatus: allPaid ? 'paid' : latest?.payment_status || 'unpaid',
+          paymentRef: latest?.payment_ref || '',
+          upiUri,
+        },
+      };
+    }
+
+    if (action === 'clear' && method === 'POST') {
+      table.active_session_id = randId();
+      st.waiter_calls.forEach((c) => {
+        if (c.table_code === code && c.status === 'pending') {
+          c.status = 'attended';
+          c.attended_at = new Date().toISOString();
+        }
+      });
+      saveState(st);
+      emitStaticEvent('table_updated', table);
+      return table;
+    }
+
+    if (action === 'pay' && method === 'POST') {
+      const { method: payMethod, ref = '' } = body;
+      const unpaid = st.orders.filter(
+        (o) => o.table_code === code && o.session_id === table.active_session_id && o.payment_status !== 'paid'
+      );
+      const totalBill = unpaid.reduce((s, o) => s + o.total_amount, 0);
+      const nextStatus = payMethod === 'online' ? 'pending_verification' : 'requested_cash';
+      unpaid.forEach((o) => {
+        o.payment_method = payMethod;
+        o.payment_status = nextStatus;
+        o.payment_ref = ref;
+      });
+      if (payMethod === 'cash') {
+        st.waiter_calls.unshift({
+          id: st.seq.callId++,
+          table_code: code,
+          reason: `Collect Cash (${formatMoney(totalBill, st.settings.currency)})`,
+          status: 'pending',
+          created_at: new Date().toISOString(),
+          attended_at: null,
+        });
+      }
+      st.whatsapp_logs.unshift({
+        id: st.seq.waId++,
+        event_type: 'payment',
+        title: `${payMethod === 'online' ? 'Online UPI Payment' : payMethod === 'cash' ? 'Cash Payment' : 'Counter Pay'} · ${table.label}`,
+        subtitle: ref ? `Ref: ${ref}` : payMethod === 'online' ? 'Awaiting verification' : 'Staff notified',
+        amount_text: formatMoney(totalBill, st.settings.currency),
+        message_body: `💳 Payment (${table.label}): ${payMethod.toUpperCase()} · ${formatMoney(totalBill, st.settings.currency)}`,
+        delivery_status: 'ready',
+        created_at: new Date().toISOString(),
+      });
+      saveState(st);
+      emitStaticEvent('payment_updated', { tableCode: code });
+      return { ok: true, method: payMethod, status: nextStatus, totalBill };
+    }
+
+    if (action === 'confirm-payment' && method === 'POST') {
+      const now = new Date().toISOString();
+      st.orders.forEach((o) => {
+        if (o.table_code === code && o.session_id === table.active_session_id && o.payment_status !== 'paid') {
+          o.payment_method = o.payment_method || 'cash';
+          o.payment_status = 'paid';
+          o.paid_at = now;
+        }
+      });
+      saveState(st);
+      emitStaticEvent('payment_updated', { tableCode: code, status: 'paid' });
+      return { ok: true };
+    }
+  }
+
+  const tableDelMatch = pathname.match(/^\/api\/tables\/([^/]+)$/);
+  if (tableDelMatch && method === 'DELETE') {
+    const code = decodeURIComponent(tableDelMatch[1]).toUpperCase();
+    st.tables = st.tables.filter((t) => t.code !== code);
+    saveState(st);
+    emitStaticEvent('table_updated', { code, deleted: true });
+    return { ok: true };
+  }
+
+  // --- Orders ---
+  if (pathname === '/api/orders' && method === 'GET') {
+    const scope = urlObj.searchParams.get('scope') || 'kitchen';
+    if (scope === 'kitchen') {
+      return st.orders
+        .filter((o) => ['placed', 'received', 'preparing', 'ready'].includes(o.status))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    }
+    return [...st.orders].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  if (pathname === '/api/orders' && method === 'POST') {
+    const cleanCode = String(body.tableCode || '').toUpperCase();
+    const table = st.tables.find((t) => t.code === cleanCode);
+    if (!table) throw new Error(`Table ${cleanCode} not found`);
+
+    const taxRate = Number(st.settings.tax_rate || 5);
+    const currency = st.settings.currency || 'Rs';
+    const orderId = st.seq.orderId++;
+    const orderNumber = st.seq.orderNumber++;
+    let subtotal = 0;
+    let maxPrep = 10;
+    const orderItems = [];
+
+    for (const reqIt of body.items || []) {
+      const m = st.menu.find((item) => item.id === Number(reqIt.menuItemId));
+      if (!m) throw new Error('Menu item not found');
+      if (!m.in_stock) throw new Error(`${m.name} is out of stock`);
+      const qty = Math.max(1, Number(reqIt.quantity) || 1);
+      const lineTotal = m.price * qty;
+      subtotal += lineTotal;
+      if (m.prep_minutes > maxPrep) maxPrep = m.prep_minutes;
+      m.stock_count = Math.max(0, m.stock_count - qty);
+      if (m.stock_count === 0) m.in_stock = 0;
+      orderItems.push({
+        id: st.seq.orderItemId++,
+        order_id: orderId,
+        menu_item_id: m.id,
+        item_name: m.name,
+        unit_price: m.price,
+        quantity: qty,
+        line_total: lineTotal,
+      });
+    }
+
+    const taxAmount = Math.round((subtotal * taxRate) / 100);
+    const totalAmount = subtotal + taxAmount;
+    const now = new Date().toISOString();
+    const order = {
+      id: orderId,
+      order_number: orderNumber,
+      table_code: cleanCode,
+      session_id: table.active_session_id,
+      status: 'received',
+      notes: String(body.notes || ''),
+      subtotal,
+      tax_amount: taxAmount,
+      total_amount: totalAmount,
+      estimated_minutes: maxPrep + 3,
+      payment_method: null,
+      payment_status: 'unpaid',
+      payment_ref: '',
+      created_at: now,
+      received_at: now,
+      preparing_at: null,
+      ready_at: null,
+      served_at: null,
+      paid_at: null,
+      items: orderItems,
+    };
+    st.orders.push(order);
+
+    const summary = orderItems.map((i) => `${i.quantity}× ${i.item_name}`).join(', ');
+    st.whatsapp_logs.unshift({
+      id: st.seq.waId++,
+      event_type: 'new_order',
+      title: `New order #${orderNumber} · ${table.label}`,
+      subtitle: summary,
+      amount_text: formatMoney(totalAmount, currency),
+      message_body: `🍽️ *New Order #${orderNumber} · ${table.label}*\n${summary}\nTotal: ${formatMoney(totalAmount, currency)}`,
+      delivery_status: 'ready',
+      created_at: now,
+    });
+
+    saveState(st);
+    emitStaticEvent('order_created', order);
+    return order;
+  }
+
+  const orderStatusMatch = pathname.match(/^\/api\/orders\/(\d+)\/status$/);
+  if (orderStatusMatch && method === 'PATCH') {
+    const id = Number(orderStatusMatch[1]);
+    const ord = st.orders.find((o) => o.id === id);
+    if (!ord) throw new Error('Order not found');
+    ord.status = body.status;
+    const now = new Date().toISOString();
+    if (body.status === 'preparing') ord.preparing_at = ord.preparing_at || now;
+    if (body.status === 'ready') ord.ready_at = ord.ready_at || now;
+    if (body.status === 'served') ord.served_at = ord.served_at || now;
+    saveState(st);
+    emitStaticEvent('order_updated', ord);
+    return ord;
+  }
+
+  // --- Waiter Calls ---
+  if (pathname === '/api/waiter-calls' && method === 'GET') {
+    return st.waiter_calls;
+  }
+  if (pathname === '/api/waiter-calls' && method === 'POST') {
+    const code = String(body.tableCode || '').toUpperCase();
+    const call = {
+      id: st.seq.callId++,
+      table_code: code,
+      reason: body.reason || 'Assistance requested',
+      status: 'pending',
+      created_at: new Date().toISOString(),
+      attended_at: null,
+    };
+    st.waiter_calls.unshift(call);
+    saveState(st);
+    emitStaticEvent('waiter_call', call);
+    return call;
+  }
+  const attendMatch = pathname.match(/^\/api\/waiter-calls\/(\d+)\/attend$/);
+  if (attendMatch && method === 'PATCH') {
+    const id = Number(attendMatch[1]);
+    const call = st.waiter_calls.find((c) => c.id === id);
+    if (call) {
+      call.status = 'attended';
+      call.attended_at = new Date().toISOString();
+      saveState(st);
+      emitStaticEvent('waiter_call', call);
+    }
+    return call || { ok: true };
+  }
+
+  // --- Reviews ---
+  if (pathname === '/api/reviews' && method === 'GET') {
+    return st.reviews;
+  }
+  if (pathname === '/api/reviews' && method === 'POST') {
+    const code = String(body.tableCode || 'T01').toUpperCase();
+    const table = st.tables.find((t) => t.code === code);
+    const rev = {
+      id: st.seq.reviewId++,
+      table_code: code,
+      session_id: table?.active_session_id || null,
+      rating: Number(body.rating) || 5,
+      tags: body.tags || [],
+      comment: body.comment || '',
+      clicked_google: body.clickedGoogle ? 1 : 0,
+      created_at: new Date().toISOString(),
+    };
+    st.reviews.unshift(rev);
+    saveState(st);
+    emitStaticEvent('review_added', rev);
+    return rev;
+  }
+
+  // --- Owner Overview & Daily Report ---
+  if (pathname === '/api/owner/overview' && method === 'GET') {
+    const sales = computeSales(st);
+    const activeTableSet = new Set(
+      st.orders
+        .filter((o) => ['placed', 'received', 'preparing', 'ready'].includes(o.status) || ['pending_verification', 'requested_cash'].includes(o.payment_status))
+        .map((o) => o.table_code)
+    );
+    return {
+      kpis: {
+        ordersToday: sales.ordersToday,
+        tablesBusy: activeTableSet.size,
+        staffOnShift: Number(st.settings.staff_on_shift || 12),
+        menuItemsCount: st.menu.length,
+        outOfStockCount: st.menu.filter((m) => !m.in_stock).length,
+        todayRevenue: sales.todayRevenue,
+        onlineRevenue: sales.onlineRevenue,
+        cashRevenue: sales.cashRevenue,
+        avgOrder: sales.avgOrder,
+      },
+      sales,
+      pendingWaiterCalls: st.waiter_calls.filter((c) => c.status === 'pending'),
+      lowStockItems: st.menu.filter((m) => m.stock_count <= Number(st.settings.low_stock_threshold || 5) || !m.in_stock),
+      whatsappLogs: st.whatsapp_logs.slice(0, 25),
+      recentReviews: st.reviews.slice(0, 12),
+      settings: st.settings,
+    };
+  }
+
+  if (pathname === '/api/owner/send-daily-report' && method === 'POST') {
+    const sales = computeSales(st);
+    const log = {
+      id: st.seq.waId++,
+      event_type: 'daily_report',
+      title: 'Daily sales report',
+      subtitle: `${sales.ordersToday} orders · Sent to Owner WhatsApp`,
+      amount_text: formatMoney(sales.todayRevenue, st.settings.currency),
+      message_body: sales.dailyReportText,
+      delivery_status: 'ready',
+      created_at: new Date().toISOString(),
+    };
+    st.whatsapp_logs.unshift(log);
+    saveState(st);
+    emitStaticEvent('whatsapp_alert', log);
+    return { log, whatsappUrl: sales.whatsappUrl, dailyReportText: sales.dailyReportText };
+  }
+
+  throw new Error(`Unsupported static endpoint: ${method} ${pathname}`);
+}

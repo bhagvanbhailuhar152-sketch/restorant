@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #0f0d0b;
+    --bg-card: #1a1714;
+    --bg-card-hover: #221e1a;
+    --border-subtle: #2e2923;
+    --amber-primary: #f5a623;
+    --amber-bright: #ffb636;
+    --emerald-live: #2ec492;
+    --coral-cooking: #f47238;
+    --receipt-cream: #faf4e8;
+    --receipt-ink: #1e1915;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #0f0d0b;
+    background-image: radial-gradient(circle at 80% 10%, rgba(245, 166, 35, 0.08), transparent 42%),
+      radial-gradient(circle at 15% 85%, rgba(46, 196, 146, 0.05), transparent 38%);
+    min-height: 100vh;
+  }
+}
+
+/* Serrated thermal paper receipt edges matching screenshots 7-10 */
+.receipt-paper {
+  background-color: #faf4e8;
+  color: #1e1915;
+  position: relative;
+}
+
+.receipt-sawtooth-bottom {
+  position: relative;
+}
+.receipt-sawtooth-bottom::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 10px;
+  background-image: linear-gradient(135deg, #faf4e8 50%, transparent 50%),
+    linear-gradient(225deg, #faf4e8 50%, transparent 50%);
+  background-position: 0 0;
+  background-size: 14px 10px;
+  background-repeat: repeat-x;
+}
+
+.receipt-sawtooth-both {
+  position: relative;
+}
+.receipt-sawtooth-both::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -9px;
+  height: 10px;
+  background-image: linear-gradient(315deg, #faf4e8 50%, transparent 50%),
+    linear-gradient(45deg, #faf4e8 50%, transparent 50%);
+  background-position: 0 0;
+  background-size: 14px 10px;
+  background-repeat: repeat-x;
+}
+.receipt-sawtooth-both::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 10px;
+  background-image: linear-gradient(135deg, #faf4e8 50%, transparent 50%),
+    linear-gradient(225deg, #faf4e8 50%, transparent 50%);
+  background-position: 0 0;
+  background-size: 14px 10px;
+  background-repeat: repeat-x;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
