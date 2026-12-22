@@ -49,82 +49,82 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
       title: 'QR Code',
       desc: 'Per table QR',
       icon: QrCode,
-      color: 'text-[#F5EFE6]',
+      color: 'text-blue-600',
       onClick: () => document.getElementById('table-qr-grid')?.scrollIntoView({ behavior: 'smooth' }),
     },
     {
       title: 'Food Menu',
       desc: 'Live menu & cart',
       icon: UtensilsCrossed,
-      color: 'text-[#60A5FA]',
+      color: 'text-sky-600',
       onClick: () => navigate('/table/T05'),
     },
     {
       title: 'Live Tracking',
       desc: 'Order status & ETA',
       icon: Clock,
-      color: 'text-[#2EC492]',
+      color: 'text-emerald-600',
       onClick: () => navigate('/table/T05'),
     },
     {
       title: 'Call Waiter',
       desc: 'One-tap table help',
       icon: Bell,
-      color: 'text-[#F47238]',
+      color: 'text-indigo-600',
       onClick: () => navigate('/table/T05'),
     },
     {
       title: 'Payments',
       desc: 'Online QR & Cash',
       icon: CreditCard,
-      color: 'text-[#F5A623]',
+      color: 'text-blue-700',
       onClick: () => navigate('/table/T05'),
     },
     {
       title: 'Reviews',
       desc: 'Google feedback',
       icon: Star,
-      color: 'text-[#FACC15]',
+      color: 'text-amber-500',
       onClick: () => navigate('/table/T05'),
     },
   ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 overflow-x-hidden px-3 py-5 sm:space-y-12 sm:px-4 sm:py-8">
-      {/* Customer-Facing Restaurant Portal Header (Kitchen/Owner completely hidden from customers) */}
-      <section className="rounded-2xl border border-[#2E2923] bg-[#1A1714]/80 p-4 shadow-2xl sm:rounded-3xl sm:p-10">
+      {/* Customer-Facing Restaurant Portal Header */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xl shadow-slate-200/70 sm:rounded-3xl sm:p-10">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-xl">
             <div className="flex items-center gap-3.5">
               <img
                 src={gustoLogo}
                 alt="Gusto Fine Dining & Bistro"
-                className="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#F5A623]/45 object-cover shadow-xl shadow-[#F5A623]/15 sm:h-20 sm:w-20"
+                className="h-16 w-16 shrink-0 rounded-2xl border-2 border-blue-200 object-cover shadow-md sm:h-20 sm:w-20"
               />
               <div>
                 <div className="inline-flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#F5A623]">
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-0.5 text-[11px] font-bold tracking-wider text-blue-700">
                     {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
                   </span>
                   {runtimeMode === 'static' && (
-                    <span className="rounded-full border border-[#2EC492]/40 bg-[#12261F] px-3 py-0.5 text-[11px] font-bold text-[#2EC492]">
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-[11px] font-bold text-emerald-700">
                       Static Browser Mode
                     </span>
                   )}
                 </div>
-                <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
+                <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">
                   Smart QR{' '}
-                  <span className="text-[#F5A623]">dining menu.</span>
+                  <span className="text-blue-600">dining menu.</span>
                 </h1>
               </div>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-[#B5ABA0]">
+            <p className="mt-3 text-sm leading-relaxed text-slate-600">
               Scan the QR code on your dining table to open the live menu with prices, place your order directly, track preparation live, call a waiter, pay via UPI QR or cash, and share your meal review.
             </p>
             <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 onClick={() => document.getElementById('table-qr-grid')?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#F5A623] px-5 py-3 text-xs font-extrabold text-[#141210] shadow-lg shadow-[#F5A623]/25 hover:bg-[#FFB636] sm:w-auto"
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-blue-600 px-5 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-700 sm:w-auto"
               >
                 Select Your Table <ArrowRight className="h-4 w-4" />
               </button>
@@ -133,16 +133,16 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
                   <button
                     onClick={() => navigate('/kitchen')}
-                    className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#F47238]/60 sm:px-5 sm:py-3"
+                    className="flex items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-800 hover:border-blue-400 hover:bg-blue-50 sm:px-5 sm:py-3"
                   >
-                    <Flame className="h-4 w-4 text-[#F47238]" /> Kitchen Display
+                    <Flame className="h-4 w-4 text-orange-500" /> Kitchen Display
                   </button>
                   {isOwnerLoggedIn && (
                     <button
                       onClick={() => navigate('/owner')}
-                      className="flex items-center justify-center gap-2 rounded-full border border-[#2E2923] bg-[#13110E] px-4 py-2.5 text-xs font-bold text-[#F5EFE6] hover:border-[#2EC492]/60 sm:px-5 sm:py-3"
+                      className="flex items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-800 hover:border-blue-400 hover:bg-blue-50 sm:px-5 sm:py-3"
                     >
-                      <LayoutDashboard className="h-4 w-4 text-[#2EC492]" /> Owner Dashboard
+                      <LayoutDashboard className="h-4 w-4 text-blue-600" /> Owner Dashboard
                     </button>
                   )}
                 </div>
@@ -157,14 +157,14 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 <button
                   key={mod.title}
                   onClick={mod.onClick}
-                  className="flex items-center gap-2.5 rounded-2xl border border-[#2E2923] bg-[#141210] p-2.5 text-left transition hover:border-[#F5A623]/60 hover:bg-[#1E1A16] sm:gap-3 sm:p-3.5"
+                  className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-2.5 text-left transition hover:border-blue-300 hover:bg-blue-50/70 sm:gap-3 sm:p-3.5"
                 >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#24201B] sm:h-10 sm:w-10">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white shadow-xs sm:h-10 sm:w-10">
                     <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${mod.color}`} />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-extrabold leading-tight text-white sm:text-xs">{mod.title}</div>
-                    <div className="text-[10px] leading-tight text-[#9E9589]">{mod.desc}</div>
+                    <div className="text-[11px] font-extrabold leading-tight text-slate-900 sm:text-xs">{mod.title}</div>
+                    <div className="text-[10px] leading-tight text-slate-500">{mod.desc}</div>
                   </div>
                 </button>
               );
@@ -177,20 +177,20 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
       <section id="table-qr-grid" className="space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="inline-block rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-1 text-[11px] font-bold tracking-wider text-[#F5A623]">
+            <div className="inline-block rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-bold tracking-wider text-blue-700">
               01 · SCAN YOUR TABLE
             </div>
-            <h2 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
-              Every table. <span className="text-[#F5A623]">One QR.</span>
+            <h2 className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">
+              Every table. <span className="text-blue-600">One QR.</span>
             </h2>
-            <p className="mt-1 text-xs text-[#9E9589]">
+            <p className="mt-1 text-xs text-slate-600">
               Tap your table below or scan the table QR code with your phone camera to open the menu.
             </p>
           </div>
           {isOwnerLoggedIn && (
             <button
               onClick={() => navigate('/owner')}
-              className="text-xs font-bold text-[#F5A623] hover:underline"
+              className="text-xs font-bold text-blue-600 hover:underline"
             >
               Manage / Print Table QRs →
             </button>
@@ -198,26 +198,26 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
         </div>
 
         {loading ? (
-          <div className="py-10 text-center text-sm text-[#9E9589]">Loading tables...</div>
+          <div className="py-10 text-center text-sm text-slate-500">Loading tables...</div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {tables.map((t) => (
               <button
                 key={t.code}
                 onClick={() => navigate(`/table/${t.code}`)}
-                className="group flex flex-col items-center rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3 text-center transition hover:border-[#F5A623] hover:bg-[#221D18] sm:rounded-3xl sm:p-4"
+                className="group flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-3 text-center shadow-sm transition hover:border-blue-500 hover:shadow-md sm:rounded-3xl sm:p-4"
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="rounded-full border border-[#F5A623]/50 bg-[#F5A623]/10 px-2 py-0.5 text-[11px] font-extrabold text-[#F5A623] sm:px-2.5 sm:text-xs">
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700 sm:px-2.5 sm:text-xs">
                     {t.code}
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase sm:text-[10px] ${
                       t.allPaid
-                        ? 'bg-[#2EC492]/20 text-[#2EC492]'
+                        ? 'bg-emerald-50 text-emerald-700'
                         : t.activeOrdersCount > 0
-                        ? 'bg-[#F5A623]/20 text-[#F5A623]'
-                        : 'bg-[#24201B] text-[#8D8478]'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'bg-slate-100 text-slate-500'
                     }`}
                   >
                     {t.latestStatus ? (t.allPaid ? 'Paid' : t.latestStatus) : `${t.seats} Seats`}
@@ -225,7 +225,7 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 </div>
 
                 {/* Table Visual + Center QR Code */}
-                <div className="my-2.5 rounded-2xl bg-[#FFFDF8] p-2 shadow-md transition group-hover:scale-105 sm:my-3 sm:p-2.5">
+                <div className="my-2.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs transition group-hover:scale-105 sm:my-3 sm:p-2.5">
                   <QrImage
                     value={buildTableQrUrl(t.code, t.qrUrl)}
                     alt={`QR ${t.code}`}
@@ -233,8 +233,8 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                   />
                 </div>
 
-                <div className="text-sm font-extrabold text-white">{t.label}</div>
-                <div className="mt-0.5 text-[11px] text-[#9E9589]">
+                <div className="text-sm font-extrabold text-slate-900">{t.label}</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
                   {isStaffLoggedIn && t.totalSessionBill > 0
                     ? `Active Bill: ${formatMoney(t.totalSessionBill, currency)}`
                     : `${t.zone} · Tap to Order`}
@@ -245,22 +245,22 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
         )}
       </section>
 
-      {/* Discreet Staff Access Footer (No Kitchen/Owner labels exposed to guests) */}
-      <footer className="flex items-center justify-between border-t border-[#2E2923]/60 pt-5 text-[11px] text-[#6E655A]">
-        <span className="flex items-center gap-1.5">
-          <CheckCircle2 className="h-3.5 w-3.5 text-[#2EC492]/70" />
+      {/* Discreet Staff Access Footer */}
+      <footer className="flex items-center justify-between border-t border-slate-200 pt-5 text-[11px] text-slate-500">
+        <span className="flex items-center gap-1.5 font-medium">
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
           {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
         </span>
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate('/kitchen')}
-            className="inline-flex items-center gap-1 text-[#7D7469] hover:text-[#F5EFE6]"
+            className="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600"
           >
             <Lock className="h-3 w-3" /> Staff Portal
           </button>
           <button
             onClick={() => navigate('/owner')}
-            className="inline-flex items-center gap-1 text-[#7D7469] hover:text-[#F5EFE6]"
+            className="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600"
           >
             <Lock className="h-3 w-3" /> Admin
           </button>

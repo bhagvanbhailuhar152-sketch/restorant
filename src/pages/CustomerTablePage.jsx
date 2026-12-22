@@ -377,8 +377,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     return (
       <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center p-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 h-10 w-10 animate-spin rounded-full border-2 border-[#F5A623] border-t-transparent" />
-          <p className="text-sm text-[#9E9589]">Loading {tableCode} menu...</p>
+          <div className="mx-auto mb-3 h-10 w-10 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+          <p className="text-sm text-slate-500">Loading {tableCode} menu...</p>
         </div>
       </div>
     );
@@ -387,9 +387,9 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   if (error || !state) {
     return (
       <div className="mx-auto max-w-md p-6 text-center">
-        <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-6">
-          <h2 className="text-lg font-bold text-white">Table Not Found</h2>
-          <p className="mt-2 text-sm text-[#9E9589]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-md">
+          <h2 className="text-lg font-bold text-slate-900">Table Not Found</h2>
+          <p className="mt-2 text-sm text-slate-500">
             {error || 'Please scan a valid QR code on your dining table.'}
           </p>
         </div>
@@ -401,34 +401,34 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     <div className="mx-auto max-w-md pb-32 pt-3 px-3 sm:px-0">
       {/* Toast Notification */}
       {toast && (
-        <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl border border-[#2EC492]/40 bg-[#15251E]/95 px-4 py-2.5 text-center text-xs font-semibold text-[#7CF2C6] shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl border border-blue-500/30 bg-blue-600/95 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-2xl backdrop-blur-md">
           {toast}
         </div>
       )}
 
       {/* Restaurant & Table Header Card */}
-      <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-4 shadow-lg">
+      <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-md shadow-slate-200/70">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <img
               src={gustoLogo}
               alt="Gusto Fine Dining & Bistro"
-              className="h-14 w-14 shrink-0 rounded-2xl border border-[#F5A623]/45 object-cover shadow-md shadow-[#F5A623]/15"
+              className="h-14 w-14 shrink-0 rounded-2xl border-2 border-blue-200 object-cover shadow-sm"
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#F5A623]">
+                <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-blue-700">
                   {state.table.code} · {state.table.label}
                 </span>
-                <span className="flex items-center gap-1 rounded-full bg-[#2EC492]/10 px-2 py-0.5 text-[10px] font-semibold text-[#2EC492]">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
+                <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                   LIVE
                 </span>
               </div>
-              <h1 className="mt-1.5 truncate text-lg font-extrabold tracking-tight text-[#F5EFE6]">
+              <h1 className="mt-1.5 truncate text-lg font-extrabold tracking-tight text-slate-900">
                 {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
               </h1>
-              <p className="truncate text-[11px] text-[#9E9589]">
+              <p className="truncate text-[11px] text-slate-500">
                 {settings.tagline || 'Est. 2026 · Scan · Order · Enjoy'} · {state.table.zone}
               </p>
             </div>
@@ -437,8 +437,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             onClick={() => handleCallWaiter('Waiter assistance')}
             className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-2 text-xs font-bold transition ${
               state.pendingWaiterCall
-                ? 'border-[#2EC492]/50 bg-[#2EC492]/15 text-[#2EC492]'
-                : 'border-[#2E2923] bg-[#24201B] text-[#F5A623] hover:border-[#F5A623]/50'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
             }`}
           >
             <Bell className="h-4 w-4" />
@@ -453,15 +453,15 @@ export default function CustomerTablePage({ tableCode, navigate }) {
           <div
             className={`mt-3 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-[11px] font-semibold ${
               geoState.status === 'ok'
-                ? 'border-[#2EC492]/30 bg-[#12261F] text-[#7CF2C6]'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                 : geoState.status === 'out_of_range'
-                ? 'border-red-500/40 bg-red-950/40 text-red-300'
-                : 'border-[#F5A623]/30 bg-[#241D13] text-[#F5A623]'
+                ? 'border-red-200 bg-red-50 text-red-700'
+                : 'border-blue-200 bg-blue-50 text-blue-800'
             }`}
           >
             <span className="flex min-w-0 items-center gap-1.5">
               {geoState.status === 'out_of_range' ? (
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-red-600" />
               ) : (
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
               )}
@@ -478,7 +478,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             <button
               type="button"
               onClick={checkCustomerRange}
-              className="flex shrink-0 items-center gap-1 rounded-full bg-black/30 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-black/50"
+              className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-extrabold text-slate-800 shadow-xs hover:bg-slate-50"
             >
               <RefreshCw className={`h-3 w-3 ${geoState.status === 'checking' ? 'animate-spin' : ''}`} />
               {geoState.status === 'ok' ? 'Re-check' : 'Verify GPS'}
@@ -487,7 +487,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
         )}
 
         {/* 4 Mobile Section Tabs */}
-        <div className="mt-4 grid grid-cols-4 gap-1.5 rounded-2xl bg-[#12100E] p-1">
+        <div className="mt-4 grid grid-cols-4 gap-1.5 rounded-2xl bg-slate-100 p-1">
           {[
             { id: 'menu', label: 'Menu', icon: Utensils },
             {
@@ -517,8 +517,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 onClick={() => setActiveTab(tab.id)}
                 className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-[11px] font-bold transition ${
                   active
-                    ? 'bg-[#F5A623] text-[#141210] shadow-sm'
-                    : 'text-[#9E9589] hover:text-[#F5EFE6]'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -526,14 +526,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 {tab.badge ? (
                   <span
                     className={`absolute right-1.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-extrabold ${
-                      active ? 'bg-[#141210] text-[#F5A623]' : 'bg-[#2EC492] text-[#0E1713]'
+                      active ? 'bg-white text-blue-700' : 'bg-blue-600 text-white'
                     }`}
                   >
                     {tab.badge}
                   </span>
                 ) : null}
                 {tab.dot ? (
-                  <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-[#2EC492]" />
+                  <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
                 ) : null}
               </button>
             );
@@ -547,24 +547,24 @@ export default function CustomerTablePage({ tableCode, navigate }) {
           {/* Search + Veg Filter */}
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7469]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search dishes, drinks..."
-                className="w-full rounded-2xl border border-[#2E2923] bg-[#1A1714] py-2.5 pl-10 pr-3 text-sm text-[#F5EFE6] placeholder-[#7D7469] focus:border-[#F5A623] focus:outline-none"
+                className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-900 placeholder-slate-400 shadow-xs focus:border-blue-500 focus:outline-none"
               />
             </div>
             <button
               onClick={() => setVegOnly((v) => !v)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold shadow-xs transition ${
                 vegOnly
-                  ? 'border-[#2EC492] bg-[#2EC492]/15 text-[#2EC492]'
-                  : 'border-[#2E2923] bg-[#1A1714] text-[#9E9589]'
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'
               }`}
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-[#2EC492]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
               Veg
             </button>
           </div>
@@ -577,8 +577,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 onClick={() => setCategory(cat)}
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   category === cat
-                    ? 'bg-[#F5A623] text-[#141210]'
-                    : 'border border-[#2E2923] bg-[#1A1714] text-[#BDB4A8] hover:border-[#F5A623]/40'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700'
                 }`}
               >
                 {cat}
@@ -586,7 +586,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             ))}
           </div>
 
-          {/* Menu Items List matching Screenshots 3 & 4 */}
+          {/* Menu Items List */}
           <div className="space-y-2.5">
             {filteredMenu.map((item) => {
               const qty = cart[item.id] || 0;
@@ -599,14 +599,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   key={item.id}
                   className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition ${
                     outOfStock
-                      ? 'border-[#24201B] bg-[#151311] opacity-55'
+                      ? 'border-slate-200 bg-slate-50 opacity-55'
                       : selected
-                      ? 'border-[#F5A623] bg-[#1F1B15] shadow-md shadow-[#F5A623]/10'
-                      : 'border-[#2E2923] bg-[#1A1714] hover:border-[#3E372F]'
+                      ? 'border-blue-500 bg-blue-50/60 shadow-md shadow-blue-600/10'
+                      : 'border-slate-200 bg-white shadow-xs hover:border-blue-300'
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#2E2923] bg-[#25201A] text-2xl">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-2xl">
                       {item.emoji}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -614,25 +614,25 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                         <span
                           title={item.is_veg ? 'Veg' : 'Non-Veg'}
                           className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-                            item.is_veg ? 'bg-[#2EC492]' : 'bg-[#F47238]'
+                            item.is_veg ? 'bg-emerald-500' : 'bg-orange-500'
                           }`}
                         />
-                        <h3 className="truncate text-sm font-bold text-[#F5EFE6]">
+                        <h3 className="truncate text-sm font-bold text-slate-900">
                           {item.name}
                         </h3>
                       </div>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-[#9E9589]">
+                      <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
                         {item.description}
                       </p>
                       <div className="mt-1 flex items-center gap-2 text-[10px] font-semibold">
-                        <span className="text-[#7D7469]">~{item.prep_minutes} min</span>
+                        <span className="text-slate-400">~{item.prep_minutes} min</span>
                         {outOfStock && (
-                          <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-400">
+                          <span className="rounded bg-red-50 px-1.5 py-0.5 text-red-600">
                             Out of stock
                           </span>
                         )}
                         {lowStock && (
-                          <span className="rounded bg-[#F5A623]/15 px-1.5 py-0.5 text-[#F5A623]">
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">
                             Only {item.stock_count} left
                           </span>
                         )}
@@ -643,7 +643,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   {/* Price & Selection Controls */}
                   <div className="flex shrink-0 items-center gap-2.5">
                     <div className="text-right">
-                      <div className="text-sm font-extrabold text-[#F5EFE6]">
+                      <div className="text-sm font-extrabold text-slate-900">
                         {formatMoney(item.price, currency)}
                       </div>
                     </div>
@@ -651,7 +651,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                     {outOfStock ? (
                       <button
                         disabled
-                        className="flex h-10 w-10 items-center justify-center rounded-full border border-[#2E2923] bg-[#1F1C18] text-xs text-[#6B6359]"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-xs text-slate-400"
                       >
                         —
                       </button>
@@ -659,26 +659,26 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       <button
                         onClick={() => updateCart(item.id, 1)}
                         aria-label={`Add ${item.name}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5A623] text-[#141210] shadow-sm transition hover:bg-[#FFB636] active:scale-95"
+                        className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 active:scale-95"
                       >
                         <Plus className="h-5 w-5 stroke-[2.6]" />
                       </button>
                     ) : (
-                      <div className="flex items-center gap-1 rounded-full border border-[#2EC492]/50 bg-[#142920] p-1">
+                      <div className="flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 p-1">
                         <button
                           onClick={() => updateCart(item.id, -1)}
                           aria-label={`Decrease ${item.name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3B2F] text-[#7CF2C6] hover:bg-[#274B3C]"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-blue-700 shadow-xs hover:bg-blue-100"
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
-                        <span className="min-w-5 text-center text-xs font-extrabold text-[#2EC492]">
+                        <span className="min-w-5 text-center text-xs font-extrabold text-blue-700">
                           {qty}
                         </span>
                         <button
                           onClick={() => updateCart(item.id, 1)}
                           aria-label={`Increase ${item.name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#2EC492] text-[#0E1713] hover:bg-[#41D4A2]"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-700"
                         >
                           <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                         </button>
@@ -696,15 +696,15 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       {activeTab === 'track' && (
         <div className="mt-4 space-y-4">
           {orders.length === 0 ? (
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-7 text-center">
-              <ChefHat className="mx-auto h-10 w-10 text-[#F5A623]" />
-              <h3 className="mt-3 text-base font-bold text-white">No active orders yet</h3>
-              <p className="mt-1 text-xs text-[#9E9589]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+              <ChefHat className="mx-auto h-10 w-10 text-blue-600" />
+              <h3 className="mt-3 text-base font-bold text-slate-900">No active orders yet</h3>
+              <p className="mt-1 text-xs text-slate-500">
                 Pick your dishes from the menu and tap &ldquo;Send order&rdquo; to track live kitchen prep.
               </p>
               <button
                 onClick={() => setActiveTab('menu')}
-                className="mt-4 rounded-full bg-[#F5A623] px-5 py-2.5 text-xs font-extrabold text-[#141210]"
+                className="mt-4 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
               >
                 Browse Menu
               </button>
@@ -735,14 +735,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               return (
                 <div
                   key={ord.id}
-                  className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5 shadow-lg"
+                  className="rounded-3xl border border-slate-200 bg-white p-5 shadow-md shadow-slate-200/70"
                 >
                   <div className="flex flex-col items-center text-center">
                     <div
                       className={`flex h-12 w-12 items-center justify-center rounded-full ${
                         ord.status === 'preparing'
-                          ? 'bg-[#F5A623]/20 text-[#F5A623]'
-                          : 'bg-[#2EC492] text-[#0E1713]'
+                          ? 'bg-blue-100 text-blue-600'
+                          : 'bg-emerald-600 text-white'
                       }`}
                     >
                       {ord.status === 'preparing' ? (
@@ -751,17 +751,17 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                         <Check className="h-6 w-6 stroke-[3]" />
                       )}
                     </div>
-                    <h2 className="mt-3 text-xl font-extrabold text-white">{headline}</h2>
-                    <p className="mt-0.5 text-xs font-semibold text-[#9E9589]">
+                    <h2 className="mt-3 text-xl font-extrabold text-slate-900">{headline}</h2>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-500">
                       #{ord.order_number} · {state.table.label}
                     </p>
                   </div>
 
-                  {/* Estimated Wait Time + Progress Bar matching Screenshot 5 */}
-                  <div className="mt-5 border-t border-[#2E2923] pt-4">
+                  {/* Estimated Wait Time + Progress Bar */}
+                  <div className="mt-5 border-t border-slate-200 pt-4">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#9E9589]">Estimated wait time</span>
-                      <span className="font-extrabold text-[#F5A623]">
+                      <span className="text-slate-500">Estimated wait time</span>
+                      <span className="font-extrabold text-blue-600">
                         {ord.status === 'served'
                           ? 'Completed ✓'
                           : ord.status === 'ready'
@@ -769,12 +769,12 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                           : `${remainingMin}–${remainingMin + 4} min`}
                       </span>
                     </div>
-                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#2A251F]">
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${
                           ord.status === 'ready' || ord.status === 'served'
-                            ? 'bg-[#2EC492]'
-                            : 'bg-[#F5A623]'
+                            ? 'bg-emerald-500'
+                            : 'bg-blue-600'
                         }`}
                         style={{ width: `${progressPct}%` }}
                       />
@@ -784,7 +784,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   {/* 5-Stage Tracker: Place Order -> Received -> Preparing -> Ready -> Served */}
                   <div className="mt-6">
                     <div className="relative flex items-start justify-between">
-                      <div className="absolute left-4 right-4 top-3 h-0.5 bg-[#2E2923]" />
+                      <div className="absolute left-4 right-4 top-3 h-0.5 bg-slate-200" />
                       {ORDER_STEPS.map((st, idx) => {
                         const isCompleted = idx < stepIdx || (idx === stepIdx && (st.key === 'placed' || st.key === 'received' || st.key === 'ready' || st.key === 'served'));
                         const isCurrent = idx === stepIdx && st.key === 'preparing';
@@ -793,10 +793,10 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                             <div
                               className={`flex h-6 w-6 items-center justify-center rounded-full border-2 text-[10px] font-bold transition ${
                                 isCurrent
-                                  ? 'border-[#F5A623] bg-[#F5A623] text-[#141210] shadow-md shadow-[#F5A623]/40'
+                                  ? 'border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-600/30'
                                   : isCompleted
-                                  ? 'border-[#2EC492] bg-[#2EC492] text-[#0E1713]'
-                                  : 'border-[#3D362E] bg-[#1A1714] text-[#7D7469]'
+                                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                                  : 'border-slate-300 bg-white text-slate-400'
                               }`}
                             >
                               {isCompleted ? '✓' : idx + 1}
@@ -804,10 +804,10 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                             <span
                               className={`mt-2 text-[10px] font-semibold leading-tight ${
                                 isCurrent
-                                  ? 'text-[#F5A623]'
+                                  ? 'text-blue-700'
                                   : isCompleted
-                                  ? 'text-[#F5EFE6]'
-                                  : 'text-[#7D7469]'
+                                  ? 'text-slate-900'
+                                  : 'text-slate-400'
                               }`}
                             >
                               {st.label}
@@ -819,23 +819,23 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   </div>
 
                   {/* Ordered Items */}
-                  <div className="mt-5 rounded-2xl bg-[#13110E] p-3.5">
-                    <div className="mb-2 flex items-center justify-between text-[11px] font-bold text-[#9E9589]">
+                  <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="mb-2 flex items-center justify-between text-[11px] font-bold text-slate-500">
                       <span>ORDER ITEMS</span>
-                      <span>{formatMoney(ord.total_amount, currency)}</span>
+                      <span className="text-slate-900">{formatMoney(ord.total_amount, currency)}</span>
                     </div>
                     <div className="space-y-1.5 text-xs">
                       {ord.items.map((it) => (
-                        <div key={it.id} className="flex justify-between text-[#E6DFD5]">
+                        <div key={it.id} className="flex justify-between text-slate-800">
                           <span>
-                            <span className="font-bold text-[#F5A623]">{it.quantity}×</span> {it.item_name}
+                            <span className="font-bold text-blue-600">{it.quantity}×</span> {it.item_name}
                           </span>
-                          <span className="text-[#9E9589]">{formatMoney(it.line_total, currency)}</span>
+                          <span className="text-slate-500">{formatMoney(it.line_total, currency)}</span>
                         </div>
                       ))}
                     </div>
                     {ord.notes && (
-                      <div className="mt-2 rounded-xl bg-[#F5A623]/10 px-2.5 py-1.5 text-[11px] text-[#F5A623]">
+                      <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-800">
                         Note: {ord.notes}
                       </div>
                     )}
@@ -849,20 +849,19 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={() => setActiveTab('menu')}
-                className="rounded-2xl border border-[#2E2923] bg-[#1A1714] py-3 text-xs font-bold text-[#F5EFE6] hover:border-[#F5A623]/50"
+                className="rounded-2xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-800 shadow-xs hover:border-blue-400"
               >
                 + Order More Items
               </button>
               <button
                 onClick={() => setActiveTab('bill')}
-                className="rounded-2xl bg-[#F5A623] py-3 text-xs font-extrabold text-[#141210]"
+                className="rounded-2xl bg-blue-600 py-3 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
               >
-                View Bill & Pay →
+                View Bill &amp; Pay →
               </button>
             </div>
           )}
 
-          {/* Show Post-Meal Google Review Card right here too if meal ready/served/paid */}
           {mealReadyOrPaid && !state.reviewed && (
             <ReviewCard
               rating={rating}
@@ -881,16 +880,16 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       {/* ================= TAB 3: SERVICES (CALL WAITER + WIFI) ================= */}
       {activeTab === 'services' && (
         <div className="mt-4 space-y-4">
-          {/* Call a Waiter Card matching Screenshot 6 */}
-          <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+          {/* Call a Waiter Card */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#F5A623]/15 text-2xl">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-2xl">
                   🛎️
                 </div>
                 <div>
-                  <h2 className="text-base font-extrabold text-white">Call a waiter</h2>
-                  <p className="text-xs text-[#9E9589]">No more waving hands</p>
+                  <h2 className="text-base font-extrabold text-slate-900">Call a waiter</h2>
+                  <p className="text-xs text-slate-500">No more waving hands</p>
                 </div>
               </div>
               <button
@@ -898,8 +897,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 disabled={callingWaiter}
                 className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
                   state.pendingWaiterCall
-                    ? 'bg-[#2EC492] text-[#0E1713]'
-                    : 'bg-[#F5A623] text-[#141210] hover:bg-[#FFB636]'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
                 }`}
               >
                 {state.pendingWaiterCall ? 'Sent ✓' : callingWaiter ? 'Sending...' : 'Call Now'}
@@ -907,13 +906,13 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             </div>
 
             {state.pendingWaiterCall && (
-              <div className="mt-3 rounded-full border border-[#2EC492]/40 bg-[#12261F] px-3 py-1.5 text-center text-xs font-semibold text-[#7CF2C6]">
+              <div className="mt-3 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-center text-xs font-semibold text-emerald-700">
                 Waiter notified · {state.table.label} ({state.pendingWaiterCall.reason})
               </div>
             )}
 
             <div className="mt-4">
-              <p className="mb-2 text-[11px] font-semibold text-[#9E9589]">Quick request:</p>
+              <p className="mb-2 text-[11px] font-semibold text-slate-500">Quick request:</p>
               <div className="flex flex-wrap gap-1.5">
                 {['Drinking Water', 'Cutlery & Napkins', 'Need Assistance', 'Bring Bill'].map((r) => (
                   <button
@@ -924,8 +923,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                     }}
                     className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       waiterReason === r
-                        ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623]'
-                        : 'border-[#2E2923] bg-[#13110E] text-[#BDB4A8] hover:border-[#F5A623]/40'
+                        ? 'border-blue-500 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300'
                     }`}
                   >
                     {r}
@@ -935,30 +934,30 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             </div>
           </div>
 
-          {/* Free WiFi Card matching Screenshot 6 */}
-          <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5">
+          {/* Free WiFi Card */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#F5A623]/15 text-[#F5A623]">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
                 <Wifi className="h-6 w-6" />
               </div>
               <div>
-                <h2 className="text-base font-extrabold text-white">Free WiFi</h2>
-                <p className="text-xs text-[#9E9589]">
-                  Network: <span className="font-semibold text-[#E6DFD5]">{settings.wifi_ssid || 'Guest_Dining'}</span>
+                <h2 className="text-base font-extrabold text-slate-900">Free WiFi</h2>
+                <p className="text-xs text-slate-500">
+                  Network: <span className="font-semibold text-slate-900">{settings.wifi_ssid || 'Guest_Dining'}</span>
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-between rounded-2xl border border-[#2E2923] bg-[#13110E] p-2.5 pl-4">
+            <div className="mt-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 p-2.5 pl-4">
               <div className="text-xs">
-                <span className="text-[#9E9589]">Password: </span>
-                <span className="font-mono font-bold text-white">
+                <span className="text-slate-500">Password: </span>
+                <span className="font-mono font-bold text-slate-900">
                   {settings.wifi_password || 'welcome2table'}
                 </span>
               </div>
               <button
                 onClick={() => copyText(settings.wifi_password || 'welcome2table', setWifiCopied)}
-                className="flex items-center gap-1 rounded-full bg-[#F5A623] px-4 py-1.5 text-xs font-extrabold text-[#141210]"
+                className="flex items-center gap-1 rounded-full bg-blue-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-blue-700"
               >
                 {wifiCopied ? (
                   <>
@@ -986,15 +985,15 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               onSubmit={handleSubmitReview}
             />
           ) : (
-            <div className="rounded-3xl border border-[#2EC492]/40 bg-[#12241D] p-5 text-center">
-              <CheckCircle2 className="mx-auto h-8 w-8 text-[#2EC492]" />
-              <p className="mt-2 text-sm font-bold text-white">Thank you for rating us {state.review?.rating}★!</p>
+            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" />
+              <p className="mt-2 text-sm font-bold text-slate-900">Thank you for rating us {state.review?.rating}★!</p>
               {settings.google_review_url && (
                 <a
                   href={settings.google_review_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#FAF4E8] px-4 py-2 text-xs font-extrabold text-[#1E1915]"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white"
                 >
                   Open Google Reviews <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -1008,78 +1007,78 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       {activeTab === 'bill' && (
         <div className="mt-4 space-y-5">
           {!bill.hasOrders ? (
-            <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-7 text-center">
-              <Receipt className="mx-auto h-10 w-10 text-[#F5A623]" />
-              <h3 className="mt-3 text-base font-bold text-white">Your bill is empty</h3>
-              <p className="mt-1 text-xs text-[#9E9589]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+              <Receipt className="mx-auto h-10 w-10 text-blue-600" />
+              <h3 className="mt-3 text-base font-bold text-slate-900">Your bill is empty</h3>
+              <p className="mt-1 text-xs text-slate-500">
                 Once you place an order, your live itemized bill and Online/Cash payment options appear right here.
               </p>
               <button
                 onClick={() => setActiveTab('menu')}
-                className="mt-4 rounded-full bg-[#F5A623] px-5 py-2.5 text-xs font-extrabold text-[#141210]"
+                className="mt-4 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white"
               >
                 Order Food
               </button>
             </div>
           ) : (
             <>
-              {/* Receipt Card matching Screenshot 10 */}
+              {/* Receipt Card */}
               <div className="px-2 py-3">
-                <div className="receipt-paper receipt-sawtooth-both mx-auto max-w-sm px-6 py-6 shadow-2xl">
+                <div className="receipt-paper receipt-sawtooth-both mx-auto max-w-sm px-6 py-6 shadow-xl shadow-slate-200/80">
                   <div className="text-center">
                     <img
                       src={gustoLogo}
                       alt="Gusto"
-                      className="mx-auto mb-2 h-11 w-11 rounded-xl border border-[#D8CFC2] object-cover shadow-sm"
+                      className="mx-auto mb-2 h-11 w-11 rounded-xl border border-slate-200 object-cover shadow-sm"
                     />
-                    <div className="text-xs font-bold uppercase tracking-widest text-[#7A6F63]">
+                    <div className="text-xs font-bold uppercase tracking-widest text-slate-500">
                       {settings.restaurant_name}
                     </div>
-                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#1E1915]">
+                    <h2 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900">
                       YOUR BILL
                     </h2>
-                    <p className="text-xs font-semibold text-[#6F655B]">
+                    <p className="text-xs font-semibold text-slate-500">
                       {state.table.label} · {bill.orderNumbers.join(', ')}
                     </p>
                   </div>
 
-                  <div className="my-4 border-t-2 border-dashed border-[#D8CFC2]" />
+                  <div className="my-4 border-t-2 border-dashed border-slate-200" />
 
                   <div className="space-y-2.5 text-sm">
                     {bill.items.map((it, idx) => (
                       <div key={idx} className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-[#2D2620]">
-                          <span className="font-bold">{it.quantity}×</span> {it.item_name}
+                        <span className="font-medium text-slate-800">
+                          <span className="font-bold text-blue-600">{it.quantity}×</span> {it.item_name}
                         </span>
-                        <span className="font-mono font-bold text-[#1E1915]">
+                        <span className="font-mono font-bold text-slate-900">
                           {Math.round(it.line_total).toLocaleString('en-IN')}
                         </span>
                       </div>
                     ))}
                   </div>
 
-                  <div className="my-4 border-t-2 border-dashed border-[#D8CFC2]" />
+                  <div className="my-4 border-t-2 border-dashed border-slate-200" />
 
-                  <div className="space-y-1.5 text-xs text-[#6F655B]">
+                  <div className="space-y-1.5 text-xs text-slate-500">
                     <div className="flex justify-between">
                       <span>Subtotal</span>
-                      <span className="font-mono font-semibold text-[#1E1915]">
+                      <span className="font-mono font-semibold text-slate-900">
                         {Math.round(bill.subtotal).toLocaleString('en-IN')}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span>Tax ({bill.taxRate}%)</span>
-                      <span className="font-mono font-semibold text-[#1E1915]">
+                      <span className="font-mono font-semibold text-slate-900">
                         {Math.round(bill.taxAmount).toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-[#D8CFC2] pt-3">
-                    <span className="text-base font-extrabold tracking-tight text-[#1E1915]">
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3">
+                    <span className="text-base font-extrabold tracking-tight text-slate-900">
                       TOTAL
                     </span>
-                    <span className="text-xl font-extrabold text-[#1E1915]">
+                    <span className="text-xl font-extrabold text-blue-700">
                       {formatMoney(bill.totalAmount, currency)}
                     </span>
                   </div>
@@ -1089,8 +1088,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                     <div
                       className={`mt-4 rounded-xl px-3 py-2 text-center text-xs font-extrabold ${
                         bill.allPaid
-                          ? 'bg-[#2EC492]/20 text-[#0F6E4E]'
-                          : 'bg-[#F5A623]/25 text-[#8A5600]'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-blue-50 text-blue-700'
                       }`}
                     >
                       {bill.allPaid
@@ -1103,7 +1102,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 </div>
               </div>
 
-              {/* Payment Mode Buttons: Online / Cash / Counter (matching Screenshot 10) */}
+              {/* Payment Mode Buttons: Online / Cash / Counter */}
               {!bill.allPaid && (
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2">
@@ -1111,11 +1110,11 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       onClick={() => setSelectedPayMethod('online')}
                       className={`flex items-center justify-center gap-1.5 rounded-full border py-3 text-xs font-bold transition ${
                         selectedPayMethod === 'online'
-                          ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623]'
-                          : 'border-[#2E2923] bg-[#1A1714] text-[#F5EFE6] hover:border-[#F5A623]/50'
+                          ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-blue-400'
                       }`}
                     >
-                      <CreditCard className="h-4 w-4 text-[#F5A623]" />
+                      <CreditCard className={`h-4 w-4 ${selectedPayMethod === 'online' ? 'text-white' : 'text-blue-600'}`} />
                       Online
                     </button>
                     <button
@@ -1125,11 +1124,11 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-full border py-3 text-xs font-bold transition ${
                         selectedPayMethod === 'cash' || bill.paymentMethod === 'cash'
-                          ? 'border-[#2EC492] bg-[#2EC492]/15 text-[#2EC492]'
-                          : 'border-[#2E2923] bg-[#1A1714] text-[#F5EFE6] hover:border-[#2EC492]/50'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-emerald-400'
                       }`}
                     >
-                      <Wallet className="h-4 w-4 text-[#2EC492]" />
+                      <Wallet className="h-4 w-4 text-emerald-600" />
                       Cash
                     </button>
                     <button
@@ -1139,31 +1138,31 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-full border py-3 text-xs font-bold transition ${
                         selectedPayMethod === 'counter' || bill.paymentMethod === 'counter'
-                          ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623]'
-                          : 'border-[#2E2923] bg-[#1A1714] text-[#F5EFE6] hover:border-[#F5A623]/50'
+                          ? 'border-blue-600 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-blue-400'
                       }`}
                     >
-                      <Store className="h-4 w-4 text-[#93C5FD]" />
+                      <Store className="h-4 w-4 text-blue-600" />
                       Counter
                     </button>
                   </div>
 
                   {/* Owner QR Code Panel when Online is Selected */}
                   {selectedPayMethod === 'online' && (
-                    <div className="rounded-3xl border border-[#F5A623]/50 bg-[#1A1714] p-5 text-center shadow-xl">
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5A623]/15 px-3 py-1 text-[11px] font-bold text-[#F5A623]">
+                    <div className="rounded-3xl border border-blue-200 bg-white p-5 text-center shadow-lg">
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-700">
                         <QrCode className="h-3.5 w-3.5" />
                         Owner Payment QR Code
                       </div>
-                      <h3 className="mt-2 text-base font-extrabold text-white">
+                      <h3 className="mt-2 text-base font-extrabold text-slate-900">
                         Scan &amp; Pay {formatMoney(bill.totalAmount, currency)}
                       </h3>
-                      <p className="mt-0.5 text-xs text-[#9E9589]">
+                      <p className="mt-0.5 text-xs text-slate-500">
                         Pay with GPay, PhonePe, Paytm, or any UPI app
                       </p>
 
                       {/* Display Owner Custom QR Image if uploaded, or Dynamic UPI QR */}
-                      <div className="mx-auto mt-4 flex w-fit flex-col items-center rounded-2xl bg-white p-3 shadow-lg">
+                      <div className="mx-auto mt-4 flex w-fit flex-col items-center rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
                         {settings.owner_qr_image ? (
                           <img
                             src={settings.owner_qr_image}
@@ -1177,20 +1176,20 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                             className="h-52 w-52 rounded-lg object-contain"
                           />
                         ) : (
-                          <div className="flex h-52 w-52 items-center justify-center text-xs text-neutral-500">
+                          <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-400">
                             Generating QR...
                           </div>
                         )}
                       </div>
 
                       {settings.owner_upi_id && (
-                        <div className="mx-auto mt-3 flex max-w-xs items-center justify-between rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs">
-                          <span className="truncate font-mono text-[#E6DFD5]">
+                        <div className="mx-auto mt-3 flex max-w-xs items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                          <span className="truncate font-mono text-slate-800">
                             {settings.owner_upi_id}
                           </span>
                           <button
                             onClick={() => copyText(settings.owner_upi_id, setUpiCopied)}
-                            className="ml-2 shrink-0 font-bold text-[#F5A623]"
+                            className="ml-2 shrink-0 font-bold text-blue-600"
                           >
                             {upiCopied ? 'Copied ✓' : 'Copy UPI'}
                           </button>
@@ -1200,14 +1199,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       {upiUri && (
                         <a
                           href={upiUri}
-                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-[#F5A623]/40 bg-[#251F16] py-2.5 text-xs font-bold text-[#F5A623] hover:bg-[#31281B]"
+                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
                         >
                           Open UPI App Directly <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       )}
 
-                      <div className="mt-4 space-y-2 border-t border-[#2E2923] pt-4 text-left">
-                        <label className="block text-[11px] font-semibold text-[#9E9589]">
+                      <div className="mt-4 space-y-2 border-t border-slate-200 pt-4 text-left">
+                        <label className="block text-[11px] font-semibold text-slate-600">
                           Optional UPI Transaction / UTR Last 4 Digits
                         </label>
                         <input
@@ -1215,12 +1214,12 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                           value={paymentRef}
                           onChange={(e) => setPaymentRef(e.target.value)}
                           placeholder="e.g. 4829"
-                          className="w-full rounded-xl border border-[#2E2923] bg-[#13110E] px-3 py-2 text-xs text-white placeholder-[#6E655A] focus:border-[#F5A623] focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                         />
                         <button
                           onClick={() => handlePay('online', paymentRef)}
                           disabled={submittingPayment}
-                          className="w-full rounded-full bg-[#2EC492] py-3 text-xs font-extrabold text-[#0E1713] shadow-lg transition hover:bg-[#41D4A2]"
+                          className="w-full rounded-full bg-emerald-600 py-3 text-xs font-extrabold text-white shadow-md transition hover:bg-emerald-700"
                         >
                           {submittingPayment
                             ? 'Confirming...'
@@ -1232,7 +1231,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 </div>
               )}
 
-              {/* Post-meal Google Review Card ("How was your meal?") matching Screenshot 14 */}
+              {/* Post-meal Google Review Card ("How was your meal?") */}
               {!state.reviewed ? (
                 <ReviewCard
                   rating={rating}
@@ -1245,9 +1244,9 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   onSubmit={handleSubmitReview}
                 />
               ) : (
-                <div className="rounded-3xl border border-[#2EC492]/40 bg-[#12241D] p-5 text-center">
-                  <Sparkles className="mx-auto h-7 w-7 text-[#F5A623]" />
-                  <h3 className="mt-2 text-sm font-extrabold text-white">
+                <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+                  <Sparkles className="mx-auto h-7 w-7 text-blue-600" />
+                  <h3 className="mt-2 text-sm font-extrabold text-slate-900">
                     Thank you for your {state.review?.rating}-Star review!
                   </h3>
                   {settings.google_review_url && (
@@ -1255,7 +1254,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       href={settings.google_review_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#FAF4E8] px-5 py-2.5 text-xs font-extrabold text-[#1E1915]"
+                      className="mt-3 inline-flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white"
                     >
                       Review us on Google <ArrowRight className="h-3.5 w-3.5" />
                     </a>
@@ -1267,33 +1266,33 @@ export default function CustomerTablePage({ tableCode, navigate }) {
         </div>
       )}
 
-      {/* Sticky Bottom Cart Bar (Screenshot 4) */}
+      {/* Sticky Bottom Cart Bar */}
       {activeTab === 'menu' && cartSummary.totalCount > 0 && (
         <div className="fixed bottom-3 left-1/2 z-40 w-[94%] max-w-md -translate-x-1/2">
-          <div className="mb-2 rounded-2xl border border-[#2E2923] bg-[#161310]/95 p-2 backdrop-blur-md">
+          <div className="mb-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur-md">
             <input
               type="text"
               value={orderNotes}
               onChange={(e) => setOrderNotes(e.target.value)}
               placeholder="Kitchen note (optional, e.g. less spicy, extra chutney)..."
-              className="w-full bg-transparent px-2 py-1 text-xs text-[#F5EFE6] placeholder-[#7D7469] focus:outline-none"
+              className="w-full bg-transparent px-2 py-1 text-xs text-slate-900 placeholder-slate-400 focus:outline-none"
             />
           </div>
           <div
-            className={`flex items-center justify-between rounded-full p-1.5 pl-5 shadow-2xl shadow-black/60 ${
+            className={`flex items-center justify-between rounded-full p-1.5 pl-5 shadow-2xl ${
               geofenceActive && geoState.status === 'out_of_range'
-                ? 'bg-red-500/90'
-                : 'bg-[#F5A623]'
+                ? 'bg-red-600 text-white'
+                : 'bg-blue-600 text-white shadow-blue-900/25'
             }`}
           >
-            <div className="text-sm font-extrabold text-[#141210]">
+            <div className="text-sm font-extrabold text-white">
               {cartSummary.totalCount} {cartSummary.totalCount === 1 ? 'item' : 'items'} ·{' '}
               {formatMoney(cartSummary.totalPrice, currency)}
             </div>
             <button
               onClick={handlePlaceOrder}
               disabled={placingOrder || (geofenceActive && geoState.status === 'out_of_range')}
-              className="flex items-center gap-1.5 rounded-full bg-[#141210] px-5 py-2.5 text-xs font-extrabold text-[#F5EFE6] transition hover:bg-[#231F1B] active:scale-95 disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs font-extrabold text-blue-700 shadow-sm transition hover:bg-blue-50 active:scale-95 disabled:opacity-60"
             >
               {placingOrder
                 ? 'Sending...'
@@ -1320,11 +1319,11 @@ function ReviewCard({
   onSubmit,
 }) {
   return (
-    <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-5 text-center shadow-lg">
-      <div className="inline-block rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#F5A623]">
+    <div className="rounded-3xl border border-slate-200 bg-white p-5 text-center shadow-md">
+      <div className="inline-block rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
         Post-Meal Feedback
       </div>
-      <h3 className="mt-2 text-lg font-extrabold text-white">How was your meal?</h3>
+      <h3 className="mt-2 text-lg font-extrabold text-slate-900">How was your meal?</h3>
 
       {/* 5 Golden Stars */}
       <div className="mt-3 flex items-center justify-center gap-2">
@@ -1338,15 +1337,15 @@ function ReviewCard({
             <Star
               className={`h-8 w-8 ${
                 star <= rating
-                  ? 'fill-[#F5A623] text-[#F5A623]'
-                  : 'fill-transparent text-[#463F36]'
+                  ? 'fill-amber-400 text-amber-400'
+                  : 'fill-transparent text-slate-300'
               }`}
             />
           </button>
         ))}
       </div>
 
-      <div className="mt-3 inline-block rounded-full border border-[#F5A623]/50 bg-[#251E14] px-4 py-1 text-xs font-bold text-[#F5A623]">
+      <div className="mt-3 inline-block rounded-full border border-blue-200 bg-blue-50 px-4 py-1 text-xs font-bold text-blue-700">
         {RATING_LABELS[rating]}
       </div>
 
@@ -1361,8 +1360,8 @@ function ReviewCard({
               onClick={() => toggleReviewTag(tag)}
               className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                 active
-                  ? 'border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623]'
-                  : 'border-[#2E2923] bg-[#13110E] text-[#BDB4A8]'
+                  ? 'border-blue-500 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-600'
               }`}
             >
               {tag}
@@ -1376,15 +1375,15 @@ function ReviewCard({
         value={reviewComment}
         onChange={(e) => setReviewComment(e.target.value)}
         placeholder="Any comment for the chef? (optional)"
-        className="mt-3 w-full rounded-2xl border border-[#2E2923] bg-[#13110E] p-3 text-xs text-white placeholder-[#7D7469] focus:border-[#F5A623] focus:outline-none"
+        className="mt-3 w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
       />
 
-      {/* Google Review Cream Pill Button matching Screenshot 14 */}
+      {/* Google Review Pill Button */}
       <button
         type="button"
         disabled={submitting}
         onClick={() => onSubmit(true)}
-        className="mt-3 flex w-full items-center justify-between rounded-full bg-[#FAF4E8] px-4 py-3 text-sm font-extrabold text-[#1E1915] shadow-md transition hover:bg-white active:scale-[0.99]"
+        className="mt-3 flex w-full items-center justify-between rounded-full bg-blue-600 px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99]"
       >
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-black text-[#4285F4] shadow-sm">
           G
@@ -1397,7 +1396,7 @@ function ReviewCard({
         type="button"
         disabled={submitting}
         onClick={() => onSubmit(false)}
-        className="mt-2 text-xs font-semibold text-[#9E9589] underline-offset-2 hover:text-white hover:underline"
+        className="mt-2 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-blue-600 hover:underline"
       >
         Submit feedback directly
       </button>

@@ -67,7 +67,7 @@ export default function App() {
   const showStaffNav = Boolean(staffSession) && !isCustomerTableView;
 
   return (
-    <div className="min-h-screen bg-[#0F0D0B] text-[#F5EFE6]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {showStaffNav && <TopNav currentPath={path} navigate={navigate} />}
       <main>
         {isCustomerTableView ? (

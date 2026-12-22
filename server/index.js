@@ -595,7 +595,7 @@ app.get('/api/tables/:code/qr', async (req, res) => {
     const dataUrl = await QRCode.toDataURL(targetUrl, {
       width: 480,
       margin: 2,
-      color: { dark: '#141210', light: '#FFFDF8' },
+      color: { dark: '#0F172A', light: '#FFFFFF' },
     });
     return res.json({ code: table.code, url: targetUrl, dataUrl });
   }
@@ -603,7 +603,7 @@ app.get('/api/tables/:code/qr', async (req, res) => {
   const pngBuffer = await QRCode.toBuffer(targetUrl, {
     width: 480,
     margin: 2,
-    color: { dark: '#141210', light: '#FFFDF8' },
+    color: { dark: '#0F172A', light: '#FFFFFF' },
   });
   res.setHeader('Content-Type', 'image/png');
   if (req.query.download === '1') {

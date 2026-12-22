@@ -13,7 +13,7 @@ export default function QrImage({ value, alt = 'QR Code', className = 'h-36 w-36
     QRCode.toDataURL(value, {
       width,
       margin: 2,
-      color: { dark: '#141210', light: '#FFFDF8' },
+      color: { dark: '#0F172A', light: '#FFFFFF' },
     })
       .then((url) => {
         if (active) setSrc(url);
@@ -28,7 +28,7 @@ export default function QrImage({ value, alt = 'QR Code', className = 'h-36 w-36
 
   if (!src) {
     return (
-      <div className={`flex items-center justify-center bg-[#FFFDF8] text-[10px] text-neutral-500 ${className}`}>
+      <div className={`flex items-center justify-center bg-white text-[10px] text-slate-400 ${className}`}>
         QR...
       </div>
     );
@@ -41,7 +41,7 @@ export async function downloadQrPng(value, filename = 'QR.png') {
   const url = await QRCode.toDataURL(value, {
     width: 600,
     margin: 2,
-    color: { dark: '#141210', light: '#FFFDF8' },
+    color: { dark: '#0F172A', light: '#FFFFFF' },
   });
   const a = document.createElement('a');
   a.href = url;

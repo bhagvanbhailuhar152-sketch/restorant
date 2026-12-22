@@ -2,32 +2,35 @@
 
 @layer base {
   :root {
-    --bg-canvas: #0f0d0b;
-    --bg-card: #1a1714;
-    --bg-card-hover: #221e1a;
-    --border-subtle: #2e2923;
-    --amber-primary: #f5a623;
-    --amber-bright: #ffb636;
-    --emerald-live: #2ec492;
-    --coral-cooking: #f47238;
-    --receipt-cream: #faf4e8;
-    --receipt-ink: #1e1915;
+    --bg-canvas: #f8fafc;
+    --bg-card: #ffffff;
+    --bg-card-hover: #f1f5f9;
+    --border-subtle: #e2e8f0;
+    --blue-primary: #2563eb;
+    --blue-bright: #1d4ed8;
+    --emerald-live: #10b981;
+    --coral-cooking: #f97316;
+    --receipt-white: #ffffff;
+    --receipt-ink: #0f172a;
   }
 
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background-color: #0f0d0b;
-    background-image: radial-gradient(circle at 80% 10%, rgba(245, 166, 35, 0.08), transparent 42%),
-      radial-gradient(circle at 15% 85%, rgba(46, 196, 146, 0.05), transparent 38%);
+    background-color: #f8fafc;
+    background-image: radial-gradient(circle at 85% 8%, rgba(37, 99, 235, 0.08), transparent 42%),
+      radial-gradient(circle at 12% 88%, rgba(14, 165, 233, 0.07), transparent 40%);
+    color: #0f172a;
     min-height: 100vh;
   }
 }
 
-/* Serrated thermal paper receipt edges matching screenshots 7-10 */
+/* Crisp White Thermal Receipt Paper Edges */
 .receipt-paper {
-  background-color: #faf4e8;
-  color: #1e1915;
+  background-color: #ffffff;
+  color: #0f172a;
   position: relative;
+  border-left: 1px solid #e2e8f0;
+  border-right: 1px solid #e2e8f0;
 }
 
 .receipt-sawtooth-bottom {
@@ -40,15 +43,17 @@
   right: 0;
   bottom: -9px;
   height: 10px;
-  background-image: linear-gradient(135deg, #faf4e8 50%, transparent 50%),
-    linear-gradient(225deg, #faf4e8 50%, transparent 50%);
+  background-image: linear-gradient(135deg, #ffffff 50%, transparent 50%),
+    linear-gradient(225deg, #ffffff 50%, transparent 50%);
   background-position: 0 0;
   background-size: 14px 10px;
   background-repeat: repeat-x;
+  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.06));
 }
 
 .receipt-sawtooth-both {
   position: relative;
+  border-top: 1px solid #e2e8f0;
 }
 .receipt-sawtooth-both::before {
   content: '';
@@ -57,8 +62,8 @@
   right: 0;
   top: -9px;
   height: 10px;
-  background-image: linear-gradient(315deg, #faf4e8 50%, transparent 50%),
-    linear-gradient(45deg, #faf4e8 50%, transparent 50%);
+  background-image: linear-gradient(315deg, #ffffff 50%, transparent 50%),
+    linear-gradient(45deg, #ffffff 50%, transparent 50%);
   background-position: 0 0;
   background-size: 14px 10px;
   background-repeat: repeat-x;
@@ -70,11 +75,12 @@
   right: 0;
   bottom: -9px;
   height: 10px;
-  background-image: linear-gradient(135deg, #faf4e8 50%, transparent 50%),
-    linear-gradient(225deg, #faf4e8 50%, transparent 50%);
+  background-image: linear-gradient(135deg, #ffffff 50%, transparent 50%),
+    linear-gradient(225deg, #ffffff 50%, transparent 50%);
   background-position: 0 0;
   background-size: 14px 10px;
   background-repeat: repeat-x;
+  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.06));
 }
 
 @media print {

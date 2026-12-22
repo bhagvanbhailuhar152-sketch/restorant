@@ -23,7 +23,7 @@ export default function TopNav({ currentPath, navigate }) {
   };
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-[#2E2923] bg-[#0F0D0B]/95 backdrop-blur-md">
+    <header className="no-print sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-xs backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-3 py-2 sm:px-4 sm:py-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -33,13 +33,13 @@ export default function TopNav({ currentPath, navigate }) {
             <img
               src={gustoLogo}
               alt="Gusto Logo"
-              className="h-9 w-9 shrink-0 rounded-xl border border-[#F5A623]/50 object-cover shadow-sm shadow-[#F5A623]/25"
+              className="h-9 w-9 shrink-0 rounded-xl border border-blue-200 object-cover shadow-xs"
             />
             <div className="leading-tight">
-              <div className="text-sm font-bold tracking-tight text-[#F5EFE6]">
-                Gusto <span className="text-[#F5A623]">Bistro</span>
+              <div className="text-sm font-extrabold tracking-tight text-slate-900">
+                Gusto <span className="text-blue-600">Bistro</span>
               </div>
-              <div className="text-[11px] text-[#9E9589]">Fine Dining · QR Suite</div>
+              <div className="text-[11px] font-medium text-slate-500">Fine Dining · QR Suite</div>
             </div>
           </button>
 
@@ -52,10 +52,10 @@ export default function TopNav({ currentPath, navigate }) {
                 <button
                   key={item.path}
                   onClick={() => navigate(item.path)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                     active
-                      ? 'bg-[#F5A623] text-[#141210] shadow-sm shadow-[#F5A623]/25'
-                      : 'border border-[#2E2923] bg-[#1A1714] text-[#C9C0B5] hover:border-[#F5A623]/50 hover:text-white'
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -68,7 +68,7 @@ export default function TopNav({ currentPath, navigate }) {
               <button
                 onClick={() => clearStaffSession()}
                 title="Lock Staff / Owner Panels"
-                className="flex shrink-0 items-center gap-1 rounded-full border border-[#2E2923] bg-[#1A1714] px-3 py-1.5 text-xs font-semibold text-[#F5A623] hover:border-[#F5A623]/60"
+                className="flex shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
               >
                 <Lock className="h-3.5 w-3.5" />
                 <span>Lock</span>
@@ -81,13 +81,13 @@ export default function TopNav({ currentPath, navigate }) {
             {session && (
               <button
                 onClick={() => clearStaffSession()}
-                className="flex items-center gap-1 rounded-full border border-[#F5A623]/40 bg-[#251E14] px-2.5 py-1 text-[10px] font-bold text-[#F5A623]"
+                className="flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700"
               >
                 <Lock className="h-3 w-3" /> Lock
               </button>
             )}
-            <span className="flex items-center gap-1 rounded-full border border-[#2EC492]/30 bg-[#12261F] px-2.5 py-1 text-[10px] font-extrabold text-[#2EC492]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
+            <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
               LIVE
             </span>
           </div>
@@ -104,8 +104,8 @@ export default function TopNav({ currentPath, navigate }) {
                 onClick={() => navigate(item.path)}
                 className={`flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-bold transition ${
                   active
-                    ? 'bg-[#F5A623] text-[#141210] shadow-sm'
-                    : 'border border-[#2E2923] bg-[#1A1714] text-[#C9C0B5]'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
