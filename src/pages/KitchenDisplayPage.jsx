@@ -14,6 +14,7 @@ import {
   apiGet,
   apiPatch,
   formatDurationMMSS,
+  getCachedRuntimeMode,
   getElapsedMinutes,
   useLiveStream,
 } from '../utils/api';
@@ -173,6 +174,11 @@ export default function KitchenDisplayPage() {
         </div>
 
         {/* Live Waiter Call Banner if any tables called waiter */}
+        {getCachedRuntimeMode() === 'static' && (
+          <div className="mt-3 rounded-2xl border border-[#F5A623]/40 bg-[#241D13] px-3.5 py-2.5 text-xs text-[#F5A623]">
+            <strong>Static Browser Mode:</strong> Orders only sync within this browser. To receive live orders from customer phones on any device, open this app from your live Node/Render server URL or set <strong>Live Sync Backend URL</strong> in Owner Settings.
+          </div>
+        )}
         {waiterCalls.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#2E2923] pt-3">
             <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#F5A623]">

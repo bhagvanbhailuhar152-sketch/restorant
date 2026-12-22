@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: smart-qr-restaurant
+    name: gusto-qr-restaurant
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
@@ -8,3 +8,5 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: 22.16.0

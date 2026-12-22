@@ -218,25 +218,31 @@ export function useLiveStream(onEvent, tableCode = null) {
   handlerRef.current = onEvent;
 
   useEffect(() => {
-    let cleanup = () => {};
+    let cleanupStream = () => {};
+    let unsubAuth = () => {};
     let cancelled = false;
 
     const triggerSync = () => {
       handlerRef.current?.('poll_sync', {});
     };
 
-    detectRuntimeMode().then((mode) => {
+    const connect = async () => {
+      cleanupStream();
+      const mode = await detectRuntimeMode();
       if (cancelled) return;
+
       if (mode === 'static') {
         const unsub = subscribeStaticEvents((evName, payload) => {
           handlerRef.current?.(evName, payload);
         });
+        const pollTimer = setInterval(triggerSync, 4000);
         const onVis = () => {
           if (document.visibilityState === 'visible') triggerSync();
         };
         document.addEventListener('visibilitychange', onVis);
-        cleanup = () => {
+        cleanupStream = () => {
           unsub();
+          clearInterval(pollTimer);
           document.removeEventListener('visibilitychange', onVis);
         };
         return;
@@ -273,7 +279,6 @@ export function useLiveStream(onEvent, tableCode = null) {
         return [evName, fn];
       });
 
-      // Fallback polling & wake-up sync for mobile phones whose background SSE sleeps
       const pollTimer = setInterval(triggerSync, 4000);
       const onVis = () => {
         if (document.visibilityState === 'visible') triggerSync();
@@ -281,7 +286,7 @@ export function useLiveStream(onEvent, tableCode = null) {
       document.addEventListener('visibilitychange', onVis);
       window.addEventListener('focus', triggerSync);
 
-      cleanup = () => {
+      cleanupStream = () => {
         clearInterval(pollTimer);
         document.removeEventListener('visibilitychange', onVis);
         window.removeEventListener('focus', triggerSync);
@@ -290,11 +295,17 @@ export function useLiveStream(onEvent, tableCode = null) {
         }
         source.close();
       };
+    };
+
+    connect();
+    unsubAuth = subscribeStaffSession(() => {
+      connect();
     });
 
     return () => {
       cancelled = true;
-      cleanup();
+      unsubAuth();
+      cleanupStream();
     };
   }, [tableCode]);
 }

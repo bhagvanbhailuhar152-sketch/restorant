@@ -29,6 +29,7 @@ import {
   apiPost,
   buildTableQrUrl,
   formatMoney,
+  getCachedRuntimeMode,
   getConfiguredApiBase,
   setConfiguredApiBase,
   useLiveStream,
@@ -424,6 +425,22 @@ export default function OwnerDashboardPage({ navigate }) {
       {/* ================= TAB 1: OVERVIEW & WHATSAPP ================= */}
       {tab === 'overview' && (
         <div className="mt-6 space-y-6">
+          {getCachedRuntimeMode() === 'static' && (
+            <div className="flex flex-col justify-between gap-2 rounded-2xl border border-[#F5A623]/40 bg-[#241D13] p-4 text-xs sm:flex-row sm:items-center">
+              <div className="text-[#E6DFD5]">
+                <span className="font-extrabold text-[#F5A623]">Static Browser Mode (GitHub Pages):</span>{' '}
+                Cross-device Phone ↔ Kitchen live tracking requires a live backend server (e.g. Render).
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="shrink-0 rounded-full bg-[#F5A623] px-3.5 py-1.5 font-extrabold text-[#141210]"
+              >
+                Connect Backend URL →
+              </button>
+            </div>
+          )}
+
           {(!settingsForm.restaurant_lat || !settingsForm.restaurant_lng) && (
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#F5A623]/50 bg-[#241D13] p-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
