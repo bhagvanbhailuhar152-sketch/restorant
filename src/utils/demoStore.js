@@ -161,16 +161,16 @@ function createInitialState() {
 
   return {
     settings: {
-      restaurant_name: 'Amber Hearth Kitchen',
-      tagline: 'Scan · Order · Enjoy',
+      restaurant_name: 'Gusto Fine Dining & Bistro',
+      tagline: 'Est. 2026 · Scan · Order · Enjoy',
       currency: 'Rs',
       tax_rate: '5',
       staff_on_shift: '12',
       wifi_ssid: 'Guest_Dining',
       wifi_password: 'welcome2table',
       owner_whatsapp: '+919876543210',
-      owner_upi_id: 'amberhearth@okaxis',
-      owner_upi_name: 'Amber Hearth Kitchen',
+      owner_upi_id: 'gustobistro@okaxis',
+      owner_upi_name: 'Gusto Fine Dining & Bistro',
       owner_qr_image: '',
       google_review_url: 'https://www.google.com/maps',
       whatsapp_webhook_url: '',
@@ -221,7 +221,17 @@ function createInitialState() {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.settings?.restaurant_name === 'Amber Hearth Kitchen') {
+        parsed.settings.restaurant_name = 'Gusto Fine Dining & Bistro';
+        parsed.settings.tagline = 'Est. 2026 · Scan · Order · Enjoy';
+        parsed.settings.owner_upi_name = 'Gusto Fine Dining & Bistro';
+        parsed.settings.owner_upi_id = 'gustobistro@okaxis';
+        saveState(parsed);
+      }
+      return parsed;
+    }
   } catch {
     // ignore
   }

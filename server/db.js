@@ -126,16 +126,16 @@ function upsertSetting(key, value) {
 
 function seedIfEmpty() {
   const defaults = {
-    restaurant_name: 'Amber Hearth Kitchen',
-    tagline: 'Scan · Order · Enjoy',
+    restaurant_name: 'Gusto Fine Dining & Bistro',
+    tagline: 'Est. 2026 · Scan · Order · Enjoy',
     currency: 'Rs',
     tax_rate: '5',
     staff_on_shift: '12',
     wifi_ssid: 'Guest_Dining',
     wifi_password: 'welcome2table',
     owner_whatsapp: '+919876543210',
-    owner_upi_id: 'amberhearth@okaxis',
-    owner_upi_name: 'Amber Hearth Kitchen',
+    owner_upi_id: 'gustobistro@okaxis',
+    owner_upi_name: 'Gusto Fine Dining & Bistro',
     owner_qr_image: '',
     google_review_url: 'https://www.google.com/maps',
     whatsapp_webhook_url: '',
@@ -150,6 +150,15 @@ function seedIfEmpty() {
     if (!existing) {
       upsertSetting(k, v);
     }
+  }
+
+  // Upgrade default placeholder branding if user hasn't customized it
+  const curName = db.prepare("SELECT value FROM settings WHERE key = 'restaurant_name'").get();
+  if (curName && curName.value === 'Amber Hearth Kitchen') {
+    upsertSetting('restaurant_name', defaults.restaurant_name);
+    upsertSetting('tagline', defaults.tagline);
+    upsertSetting('owner_upi_name', defaults.owner_upi_name);
+    upsertSetting('owner_upi_id', defaults.owner_upi_id);
   }
 
   const tableCount = db.prepare('SELECT COUNT(*) AS c FROM dining_tables').get().c;

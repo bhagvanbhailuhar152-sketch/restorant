@@ -7,6 +7,7 @@ import {
   subscribeStaffSession,
   verifyStaffPin,
 } from '../utils/api';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 export default function StaffPinGate({ requiredRole = 'owner', navigate, children }) {
   const [session, setSession] = useState(getStaffSession);
@@ -87,8 +88,15 @@ export default function StaffPinGate({ requiredRole = 'owner', navigate, childre
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-md items-center justify-center px-4 py-8">
       <div className="w-full rounded-3xl border border-[#2E2923] bg-[#1A1714] p-6 text-center shadow-2xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#F5A623]/40 bg-[#F5A623]/15 text-[#F5A623]">
-          <Lock className="h-7 w-7" />
+        <div className="relative mx-auto w-fit">
+          <img
+            src={gustoLogo}
+            alt="Gusto Fine Dining & Bistro"
+            className="h-16 w-16 rounded-2xl border border-[#F5A623]/50 object-cover shadow-lg"
+          />
+          <span className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-[#2E2923] bg-[#141210] text-[#F5A623]">
+            <Lock className="h-3.5 w-3.5" />
+          </span>
         </div>
 
         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#2E2923] bg-[#13110E] px-3 py-1 text-[11px] font-bold text-[#9E9589]">

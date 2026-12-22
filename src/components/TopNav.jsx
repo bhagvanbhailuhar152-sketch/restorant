@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { QrCode, UtensilsCrossed, Flame, LayoutDashboard, Lock } from 'lucide-react';
 import { clearStaffSession, getStaffSession, subscribeStaffSession } from '../utils/api';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 export default function TopNav({ currentPath, navigate }) {
   const [session, setSession] = useState(getStaffSession);
@@ -29,14 +30,16 @@ export default function TopNav({ currentPath, navigate }) {
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 text-left transition hover:opacity-90"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F5A623] text-sm font-extrabold text-[#141210] shadow-sm shadow-[#F5A623]/30">
-              QR
-            </span>
+            <img
+              src={gustoLogo}
+              alt="Gusto Logo"
+              className="h-9 w-9 shrink-0 rounded-xl border border-[#F5A623]/50 object-cover shadow-sm shadow-[#F5A623]/25"
+            />
             <div className="leading-tight">
               <div className="text-sm font-bold tracking-tight text-[#F5EFE6]">
-                Smart QR <span className="text-[#F5A623]">Dining</span>
+                Gusto <span className="text-[#F5A623]">Bistro</span>
               </div>
-              <div className="text-[11px] text-[#9E9589]">Restaurant Suite</div>
+              <div className="text-[11px] text-[#9E9589]">Fine Dining · QR Suite</div>
             </div>
           </button>
 

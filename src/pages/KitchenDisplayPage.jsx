@@ -18,6 +18,7 @@ import {
   useLiveStream,
 } from '../utils/api';
 import { playChime } from '../utils/sound';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 export default function KitchenDisplayPage() {
   const [orders, setOrders] = useState([]);
@@ -124,16 +125,23 @@ export default function KitchenDisplayPage() {
       {/* KDS Top Header */}
       <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 shadow-xl sm:rounded-3xl sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
-              05 · KITCHEN DISPLAY SYSTEM
+          <div className="flex items-center gap-3">
+            <img
+              src={gustoLogo}
+              alt="Gusto"
+              className="h-12 w-12 shrink-0 rounded-2xl border border-[#F5A623]/45 object-cover shadow-md sm:h-14 sm:w-14"
+            />
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
+                05 · KITCHEN DISPLAY SYSTEM
+              </div>
+              <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
+                Kitchen display{' '}
+                <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
+                  · Straight to the kitchen.
+                </span>
+              </h1>
             </div>
-            <h1 className="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
-              Kitchen display{' '}
-              <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
-                · Straight to the kitchen.
-              </span>
-            </h1>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiGet, formatMoney, useLiveStream } from '../utils/api';
 import QrImage from '../components/QrImage';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 export default function LandingHub({ navigate, runtimeMode, staffSession }) {
   const [tables, setTables] = useState([]);
@@ -94,20 +95,29 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
       <section className="rounded-2xl border border-[#2E2923] bg-[#1A1714]/80 p-4 shadow-2xl sm:rounded-3xl sm:p-10">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-xl">
-            <div className="inline-flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-1 text-[11px] font-bold tracking-wider text-[#F5A623]">
-                {settings.restaurant_name || 'Amber Hearth Kitchen'}
-              </span>
-              {runtimeMode === 'static' && (
-                <span className="rounded-full border border-[#2EC492]/40 bg-[#12261F] px-3 py-1 text-[11px] font-bold text-[#2EC492]">
-                  Static Browser Mode
-                </span>
-              )}
+            <div className="flex items-center gap-3.5">
+              <img
+                src={gustoLogo}
+                alt="Gusto Fine Dining & Bistro"
+                className="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#F5A623]/45 object-cover shadow-xl shadow-[#F5A623]/15 sm:h-20 sm:w-20"
+              />
+              <div>
+                <div className="inline-flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#F5A623]">
+                    {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
+                  </span>
+                  {runtimeMode === 'static' && (
+                    <span className="rounded-full border border-[#2EC492]/40 bg-[#12261F] px-3 py-0.5 text-[11px] font-bold text-[#2EC492]">
+                      Static Browser Mode
+                    </span>
+                  )}
+                </div>
+                <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-4xl">
+                  Smart QR{' '}
+                  <span className="text-[#F5A623]">dining menu.</span>
+                </h1>
+              </div>
             </div>
-            <h1 className="mt-3 text-3xl font-black tracking-tight text-white sm:text-5xl">
-              Smart QR{' '}
-              <span className="text-[#F5A623]">dining menu.</span>
-            </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#B5ABA0]">
               Scan the QR code on your dining table to open the live menu with prices, place your order directly, track preparation live, call a waiter, pay via UPI QR or cash, and share your meal review.
             </p>
@@ -239,7 +249,7 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
       <footer className="flex items-center justify-between border-t border-[#2E2923]/60 pt-5 text-[11px] text-[#6E655A]">
         <span className="flex items-center gap-1.5">
           <CheckCircle2 className="h-3.5 w-3.5 text-[#2EC492]/70" />
-          {settings.restaurant_name || 'Amber Hearth Kitchen'}
+          {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
         </span>
         <div className="flex items-center gap-3">
           <button

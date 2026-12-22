@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
 import { playChime } from '../utils/sound';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 const ORDER_STEPS = [
   { key: 'placed', label: 'Place Order' },
@@ -335,22 +336,29 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       {/* Restaurant & Table Header Card */}
       <div className="rounded-3xl border border-[#2E2923] bg-[#1A1714] p-4 shadow-lg">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#F5A623]">
-                {state.table.code} · {state.table.label}
-              </span>
-              <span className="flex items-center gap-1 rounded-full bg-[#2EC492]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2EC492]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
-                LIVE
-              </span>
+          <div className="flex min-w-0 items-center gap-3">
+            <img
+              src={gustoLogo}
+              alt="Gusto Fine Dining & Bistro"
+              className="h-14 w-14 shrink-0 rounded-2xl border border-[#F5A623]/45 object-cover shadow-md shadow-[#F5A623]/15"
+            />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#F5A623]">
+                  {state.table.code} · {state.table.label}
+                </span>
+                <span className="flex items-center gap-1 rounded-full bg-[#2EC492]/10 px-2 py-0.5 text-[10px] font-semibold text-[#2EC492]">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2EC492]" />
+                  LIVE
+                </span>
+              </div>
+              <h1 className="mt-1.5 truncate text-lg font-extrabold tracking-tight text-[#F5EFE6]">
+                {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
+              </h1>
+              <p className="truncate text-[11px] text-[#9E9589]">
+                {settings.tagline || 'Est. 2026 · Scan · Order · Enjoy'} · {state.table.zone}
+              </p>
             </div>
-            <h1 className="mt-2 text-xl font-extrabold tracking-tight text-[#F5EFE6]">
-              {settings.restaurant_name || 'Amber Hearth Kitchen'}
-            </h1>
-            <p className="text-xs text-[#9E9589]">
-              {settings.tagline || 'Scan · Order · Enjoy'} · {state.table.zone}
-            </p>
           </div>
           <button
             onClick={() => handleCallWaiter('Waiter assistance')}
@@ -908,6 +916,11 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               <div className="px-2 py-3">
                 <div className="receipt-paper receipt-sawtooth-both mx-auto max-w-sm px-6 py-6 shadow-2xl">
                   <div className="text-center">
+                    <img
+                      src={gustoLogo}
+                      alt="Gusto"
+                      className="mx-auto mb-2 h-11 w-11 rounded-xl border border-[#D8CFC2] object-cover shadow-sm"
+                    />
                     <div className="text-xs font-bold uppercase tracking-widest text-[#7A6F63]">
                       {settings.restaurant_name}
                     </div>

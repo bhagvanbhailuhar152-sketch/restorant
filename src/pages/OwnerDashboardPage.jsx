@@ -31,6 +31,7 @@ import {
 } from '../utils/api';
 import { playChime } from '../utils/sound';
 import QrImage, { downloadQrPng } from '../components/QrImage';
+import gustoLogo from '../assets/gusto-logo.jpg';
 
 const TABS = [
   { id: 'overview', label: 'Overview & WhatsApp' },
@@ -257,24 +258,31 @@ export default function OwnerDashboardPage({ navigate }) {
       {/* Owner Header */}
       <div className="no-print rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 shadow-xl sm:rounded-3xl sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
-                07 · OWNER COMMAND CENTER
+          <div className="flex items-center gap-3">
+            <img
+              src={gustoLogo}
+              alt="Gusto"
+              className="h-12 w-12 shrink-0 rounded-2xl border border-[#F5A623]/45 object-cover shadow-md sm:h-14 sm:w-14"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#F5A623]/40 bg-[#F5A623]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5A623] sm:px-3 sm:text-[11px]">
+                  07 · OWNER COMMAND CENTER
+                </div>
+                <button
+                  onClick={loadAll}
+                  className="flex items-center gap-1 rounded-full border border-[#2E2923] bg-[#13110E] px-2.5 py-1 text-[11px] font-bold text-[#C9C0B5] sm:hidden"
+                >
+                  <RefreshCw className="h-3 w-3" /> Sync
+                </button>
               </div>
-              <button
-                onClick={loadAll}
-                className="flex items-center gap-1 rounded-full border border-[#2E2923] bg-[#13110E] px-2.5 py-1 text-[11px] font-bold text-[#C9C0B5] sm:hidden"
-              >
-                <RefreshCw className="h-3 w-3" /> Sync
-              </button>
+              <h1 className="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
+                Owner dashboard{' '}
+                <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
+                  · You run it from one screen.
+                </span>
+              </h1>
             </div>
-            <h1 className="mt-2 text-xl font-extrabold tracking-tight text-white sm:text-3xl">
-              Owner dashboard{' '}
-              <span className="block text-sm font-bold text-[#F5A623] sm:inline sm:text-3xl sm:font-extrabold">
-                · You run it from one screen.
-              </span>
-            </h1>
           </div>
 
           <div className="hidden items-center gap-2.5 sm:flex">
