@@ -168,7 +168,47 @@ async function run() {
     assert.equal(revRes.status, 201);
     assert.equal(revRes.data.rating, 5);
 
-    // 10. Clear table for next guest (ownerToken)
+    // 10. 400m Geofencing verification
+    const setGeo = await api(
+      'PATCH',
+      '/api/settings',
+      {
+        geofence_enabled: '1',
+        geofence_radius_m: '400',
+        restaurant_lat: '23.0225',
+        restaurant_lng: '72.5714',
+      },
+      ownerToken
+    );
+    assert.equal(setGeo.status, 200);
+
+    // Missing location blocked (403)
+    const noLocOrder = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(noLocOrder.status, 403);
+    assert.equal(noLocOrder.data.code, 'LOCATION_REQUIRED');
+
+    // Outside 400m (~834m away) blocked (403)
+    const farOrder = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerLocation: { lat: 23.0300, lng: 72.5714 },
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(farOrder.status, 403);
+    assert.equal(farOrder.data.code, 'OUT_OF_RANGE');
+    assert.ok(farOrder.data.distanceMeters > 400);
+
+    // Inside 400m (~111m away) allowed (201)
+    const nearOrder = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerLocation: { lat: 23.0235, lng: 72.5714 },
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(nearOrder.status, 201);
+
+    // 11. Clear table for next guest (ownerToken)
     const clr = await api('POST', '/api/tables/T08/clear', {}, ownerToken);
     assert.equal(clr.status, 200);
     const postClear = await api('GET', '/api/tables/T08/state');

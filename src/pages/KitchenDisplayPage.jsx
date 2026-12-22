@@ -57,7 +57,7 @@ export default function KitchenDisplayPage() {
     } else if (event === 'waiter_call') {
       if (soundOn) playChime('waiter');
       loadData();
-    } else if (event === 'order_updated' || event === 'table_updated') {
+    } else if (event === 'order_updated' || event === 'table_updated' || event === 'poll_sync') {
       loadData();
     }
   });

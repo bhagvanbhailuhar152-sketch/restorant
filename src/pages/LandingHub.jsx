@@ -12,7 +12,7 @@ import {
   Star,
   UtensilsCrossed,
 } from 'lucide-react';
-import { apiGet, formatMoney, useLiveStream } from '../utils/api';
+import { apiGet, buildTableQrUrl, formatMoney, useLiveStream } from '../utils/api';
 import QrImage from '../components/QrImage';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -227,7 +227,7 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 {/* Table Visual + Center QR Code */}
                 <div className="my-2.5 rounded-2xl bg-[#FFFDF8] p-2 shadow-md transition group-hover:scale-105 sm:my-3 sm:p-2.5">
                   <QrImage
-                    value={t.qrUrl || `${window.location.origin}/table/${t.code}`}
+                    value={buildTableQrUrl(t.code, t.qrUrl)}
                     alt={`QR ${t.code}`}
                     className="h-24 w-24 sm:h-32 sm:w-32"
                   />

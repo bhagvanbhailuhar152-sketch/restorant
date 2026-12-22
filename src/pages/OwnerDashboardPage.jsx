@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  MapPin,
   MessageCircle,
   Plus,
   Printer,
@@ -26,9 +27,13 @@ import {
   apiGet,
   apiPatch,
   apiPost,
+  buildTableQrUrl,
   formatMoney,
+  getConfiguredApiBase,
+  setConfiguredApiBase,
   useLiveStream,
 } from '../utils/api';
+import { getBrowserLocation } from '../utils/geo';
 import { playChime } from '../utils/sound';
 import QrImage, { downloadQrPng } from '../components/QrImage';
 import gustoLogo from '../assets/gusto-logo.jpg';
@@ -51,6 +56,8 @@ export default function OwnerDashboardPage({ navigate }) {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [copiedReport, setCopiedReport] = useState(false);
+  const [apiBaseInput, setApiBaseInput] = useState(getConfiguredApiBase);
+  const [capturingGps, setCapturingGps] = useState(false);
 
   // New Menu Item form
   const [newDish, setNewDish] = useState({
@@ -215,9 +222,38 @@ export default function OwnerDashboardPage({ navigate }) {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    setConfiguredApiBase(apiBaseInput);
     await apiPatch('/api/settings', settingsForm);
     await loadAll();
     showToast('Settings saved live!');
+  };
+
+  const handleSetCurrentLocation = async () => {
+    if (capturingGps) return;
+    setCapturingGps(true);
+    try {
+      const loc = await getBrowserLocation();
+      const next = {
+        ...settingsForm,
+        geofence_enabled: '1',
+        geofence_radius_m: settingsForm.geofence_radius_m || '400',
+        restaurant_lat: String(loc.lat.toFixed(6)),
+        restaurant_lng: String(loc.lng.toFixed(6)),
+      };
+      setSettingsForm(next);
+      await apiPatch('/api/settings', {
+        geofence_enabled: '1',
+        geofence_radius_m: next.geofence_radius_m,
+        restaurant_lat: next.restaurant_lat,
+        restaurant_lng: next.restaurant_lng,
+      });
+      await loadAll();
+      showToast(`Restaurant GPS set! Orders locked within ${next.geofence_radius_m}m.`);
+    } catch (err) {
+      showToast(err.message || 'Could not capture GPS location');
+    } finally {
+      setCapturingGps(false);
+    }
   };
 
   const handleQrImageUpload = (e) => {
@@ -388,6 +424,30 @@ export default function OwnerDashboardPage({ navigate }) {
       {/* ================= TAB 1: OVERVIEW & WHATSAPP ================= */}
       {tab === 'overview' && (
         <div className="mt-6 space-y-6">
+          {(!settingsForm.restaurant_lat || !settingsForm.restaurant_lng) && (
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#F5A623]/50 bg-[#241D13] p-4 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3">
+                <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#F5A623]" />
+                <div>
+                  <div className="text-xs font-extrabold text-white">
+                    Activate 400m Order Range Lock (Geofencing)
+                  </div>
+                  <div className="text-[11px] text-[#B5ABA0]">
+                    Set your restaurant&apos;s GPS coordinates so customers outside 400m cannot place orders.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSetCurrentLocation}
+                disabled={capturingGps}
+                className="w-full shrink-0 rounded-full bg-[#F5A623] px-4 py-2 text-xs font-extrabold text-[#141210] hover:bg-[#FFB636] sm:w-auto"
+              >
+                {capturingGps ? 'Capturing GPS...' : '📍 Set My Restaurant Location'}
+              </button>
+            </div>
+          )}
+
           {/* Signature 4 KPI Cards matching Screenshot 11 */}
           <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
             <div className="rounded-2xl border border-[#2E2923] bg-[#1A1714] p-3.5 sm:rounded-3xl sm:p-5">
@@ -907,13 +967,13 @@ export default function OwnerDashboardPage({ navigate }) {
                   {/* Scannable Unique Table QR Code */}
                   <div className="mx-auto mt-3 w-fit rounded-2xl bg-[#FFFDF8] p-2.5 shadow-md">
                     <QrImage
-                      value={t.qrUrl || `${window.location.origin}/table/${t.code}`}
+                      value={buildTableQrUrl(t.code, t.qrUrl)}
                       alt={`QR code for ${t.label}`}
                       className="h-36 w-36"
                     />
                   </div>
                   <div className="mt-2 truncate font-mono text-[10px] text-[#9E9589]">
-                    Scan to order · {t.code}
+                    {buildTableQrUrl(t.code, t.qrUrl)}
                   </div>
                 </div>
 
@@ -936,7 +996,7 @@ export default function OwnerDashboardPage({ navigate }) {
                     <button
                       onClick={() =>
                         downloadQrPng(
-                          t.qrUrl || `${window.location.origin}/table/${t.code}`,
+                          buildTableQrUrl(t.code, t.qrUrl),
                           `QR-${t.code}.png`
                         )
                       }
@@ -1129,6 +1189,59 @@ export default function OwnerDashboardPage({ navigate }) {
               label="Google Review Link (opens from 'How was your meal?')"
               value={settingsForm.google_review_url || ''}
               onChange={(v) => setSettingsForm((s) => ({ ...s, google_review_url: v }))}
+            />
+
+            {/* 400m Geofencing Location Lock */}
+            <div className="space-y-3 rounded-2xl border border-[#F5A623]/30 bg-[#13110E] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#F5A623]">
+                  <MapPin className="h-4 w-4" />
+                  400m Order Range Lock (Geofencing)
+                </div>
+                <label className="flex items-center gap-2 text-xs font-bold text-white">
+                  <input
+                    type="checkbox"
+                    checked={settingsForm.geofence_enabled !== '0'}
+                    onChange={(e) =>
+                      setSettingsForm((s) => ({ ...s, geofence_enabled: e.target.checked ? '1' : '0' }))
+                    }
+                    className="accent-[#2EC492]"
+                  />
+                  Enforce Range
+                </label>
+              </div>
+              <button
+                type="button"
+                onClick={handleSetCurrentLocation}
+                disabled={capturingGps}
+                className="w-full rounded-xl bg-[#F5A623]/15 py-2 text-xs font-extrabold text-[#F5A623] ring-1 ring-[#F5A623]/40 hover:bg-[#F5A623]/25"
+              >
+                {capturingGps ? 'Detecting GPS...' : '📍 Use My Current Location as Restaurant Center'}
+              </button>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <Field
+                  label="Latitude"
+                  value={settingsForm.restaurant_lat || ''}
+                  onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_lat: v }))}
+                />
+                <Field
+                  label="Longitude"
+                  value={settingsForm.restaurant_lng || ''}
+                  onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_lng: v }))}
+                />
+                <Field
+                  label="Radius (meters)"
+                  type="number"
+                  value={settingsForm.geofence_radius_m || '400'}
+                  onChange={(v) => setSettingsForm((s) => ({ ...s, geofence_radius_m: v }))}
+                />
+              </div>
+            </div>
+
+            <Field
+              label="Live Sync Backend URL (optional, for cross-device tracking on GitHub Pages)"
+              value={apiBaseInput}
+              onChange={setApiBaseInput}
             />
           </div>
 

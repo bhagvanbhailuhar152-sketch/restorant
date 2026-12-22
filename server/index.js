@@ -1,5 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const express = require('express');
 const QRCode = require('qrcode');
@@ -7,6 +8,14 @@ const { db, newSessionId, getAllSettings, getPublicSettings, upsertSetting } = r
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-staff-token, Authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 
 app.use(express.json({ limit: '5mb' }));
 
@@ -148,10 +157,44 @@ app.get('/api/auth/check', (req, res) => {
 });
 
 // --- Helpers ---
+function getLanIp() {
+  const nets = os.networkInterfaces();
+  const candidates = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        candidates.push({ name, address: net.address });
+      }
+    }
+  }
+  const preferred = candidates.find(
+    (c) => !/virtual|vmware|vbox|hyper-v|wsl|loopback/i.test(c.name) && (c.address.startsWith('192.168.') || c.address.startsWith('10.') || c.address.startsWith('172.'))
+  );
+  return preferred ? preferred.address : candidates[0]?.address || null;
+}
+
 function getBaseUrl(req) {
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = protoHeader ? String(protoHeader).split(',')[0].trim() : req.protocol || 'http';
+  let host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    const lanIp = getLanIp();
+    if (lanIp) {
+      host = `${lanIp}:${PORT}`;
+    }
+  }
   return `${proto}://${host}`;
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function attachItemsToOrders(orderRows) {
@@ -319,6 +362,10 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
     'google_review_url',
     'whatsapp_webhook_url',
     'low_stock_threshold',
+    'geofence_enabled',
+    'geofence_radius_m',
+    'restaurant_lat',
+    'restaurant_lng',
     'owner_pin',
     'kitchen_pin',
   ];
@@ -686,7 +733,7 @@ app.get('/api/orders', requireRole('kitchen'), (req, res) => {
 });
 
 app.post('/api/orders', async (req, res) => {
-  const { tableCode, items, notes = '' } = req.body || {};
+  const { tableCode, items, notes = '', customerLocation = null } = req.body || {};
   const cleanCode = String(tableCode || '').trim().toUpperCase();
   const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
   if (!table) return res.status(404).json({ error: `Table ${cleanCode} not found.` });
@@ -696,6 +743,30 @@ app.post('/api/orders', async (req, res) => {
   }
 
   const settings = getAllSettings();
+  const geofenceOn = settings.geofence_enabled !== '0';
+  const restLat = Number(settings.restaurant_lat);
+  const restLng = Number(settings.restaurant_lng);
+  const maxRadius = Math.max(50, Number(settings.geofence_radius_m || 400));
+
+  if (geofenceOn && Number.isFinite(restLat) && Number.isFinite(restLng) && settings.restaurant_lat !== '' && settings.restaurant_lng !== '') {
+    const custLat = Number(customerLocation?.lat);
+    const custLng = Number(customerLocation?.lng);
+    if (!customerLocation || !Number.isFinite(custLat) || !Number.isFinite(custLng)) {
+      return res.status(403).json({
+        error: `Please allow GPS location to place an order within ${maxRadius}m of the restaurant.`,
+        code: 'LOCATION_REQUIRED',
+      });
+    }
+    const distanceMeters = Math.round(haversineMeters(restLat, restLng, custLat, custLng));
+    if (distanceMeters > maxRadius) {
+      return res.status(403).json({
+        error: `Orders are only allowed within ${maxRadius}m of the restaurant. You are ${distanceMeters}m away.`,
+        code: 'OUT_OF_RANGE',
+        distanceMeters,
+        maxRadiusMeters: maxRadius,
+      });
+    }
+  }
   const taxRate = Number(settings.tax_rate || 5);
   const currency = settings.currency || 'Rs';
   const lowThreshold = Number(settings.low_stock_threshold || 5);

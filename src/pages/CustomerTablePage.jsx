@@ -8,11 +8,14 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  MapPin,
   Minus,
   Plus,
   QrCode,
   Receipt,
+  RefreshCw,
   Search,
+  ShieldAlert,
   Sparkles,
   Star,
   Store,
@@ -22,6 +25,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
+import { formatDistance, getBrowserLocation, haversineMeters } from '../utils/geo';
 import { playChime } from '../utils/sound';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -84,6 +88,15 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  // 400m Geofence GPS state
+  const [geoState, setGeoState] = useState({
+    status: 'idle', // 'idle' | 'checking' | 'ok' | 'out_of_range' | 'denied'
+    loc: null,
+    distanceMeters: null,
+    error: '',
+  });
+  const prevReadyIdsRef = React.useRef(new Set());
+
   // Live clock for countdown/elapsed minutes
   const [nowMs, setNowMs] = useState(Date.now());
   useEffect(() => {
@@ -99,6 +112,15 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const fetchState = useCallback(async () => {
     try {
       const data = await apiGet(`/api/tables/${encodeURIComponent(tableCode)}/state`);
+      // Notify customer with chime if an order transitioned to ready during poll sync
+      const readyNow = (data.orders || []).filter((o) => o.status === 'ready');
+      for (const ord of readyNow) {
+        if (prevReadyIdsRef.current.size > 0 && !prevReadyIdsRef.current.has(ord.id)) {
+          playChime('ready');
+          showToast(`Order #${ord.order_number} is READY!`);
+        }
+      }
+      prevReadyIdsRef.current = new Set((data.orders || []).map((o) => (o.status === 'ready' ? o.id : -o.id)));
       setState(data);
       setError('');
     } catch (e) {
@@ -123,6 +145,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       return;
     }
     if (
+      event === 'poll_sync' ||
       event === 'menu_updated' ||
       event === 'settings_updated' ||
       event === 'order_created' ||
@@ -150,6 +173,45 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const currency = settings.currency || 'Rs';
   const orders = state?.orders || [];
   const bill = state?.bill || {};
+
+  const geofenceActive =
+    settings.geofence_enabled !== '0' &&
+    settings.restaurant_lat !== '' &&
+    settings.restaurant_lng !== '' &&
+    Number.isFinite(Number(settings.restaurant_lat)) &&
+    Number.isFinite(Number(settings.restaurant_lng));
+  const maxRangeMeters = Math.max(50, Number(settings.geofence_radius_m || 400));
+
+  const checkCustomerRange = useCallback(async () => {
+    if (!geofenceActive) return null;
+    setGeoState((g) => ({ ...g, status: 'checking', error: '' }));
+    try {
+      const loc = await getBrowserLocation();
+      const dist = Math.round(
+        haversineMeters(Number(settings.restaurant_lat), Number(settings.restaurant_lng), loc.lat, loc.lng)
+      );
+      if (dist > maxRangeMeters) {
+        setGeoState({
+          status: 'out_of_range',
+          loc,
+          distanceMeters: dist,
+          error: `You are ${formatDistance(dist)} away. Orders are allowed only within ${maxRangeMeters}m.`,
+        });
+        return { ok: false, loc, dist };
+      }
+      setGeoState({ status: 'ok', loc, distanceMeters: dist, error: '' });
+      return { ok: true, loc, dist };
+    } catch (err) {
+      setGeoState({ status: 'denied', loc: null, distanceMeters: null, error: err.message });
+      return { ok: false, loc: null, error: err.message };
+    }
+  }, [geofenceActive, settings.restaurant_lat, settings.restaurant_lng, maxRangeMeters]);
+
+  useEffect(() => {
+    if (geofenceActive && geoState.status === 'idle') {
+      checkCustomerRange();
+    }
+  }, [geofenceActive, geoState.status, checkCustomerRange]);
 
   const categories = useMemo(() => {
     const cats = new Set(menu.map((m) => m.category));
@@ -199,9 +261,20 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     if (cartSummary.totalCount === 0 || placingOrder) return;
     setPlacingOrder(true);
     try {
+      let customerLocation = geoState.loc;
+      if (geofenceActive) {
+        const rangeRes = await checkCustomerRange();
+        if (!rangeRes?.ok) {
+          showToast(rangeRes?.error || `Orders only allowed within ${maxRangeMeters}m of the restaurant.`);
+          return;
+        }
+        customerLocation = rangeRes.loc;
+      }
+
       const payload = {
         tableCode: state.table.code,
         notes: orderNotes,
+        customerLocation,
         items: cartSummary.list.map(({ item, qty }) => ({
           menuItemId: item.id,
           quantity: qty,
@@ -374,6 +447,44 @@ export default function CustomerTablePage({ tableCode, navigate }) {
             </span>
           </button>
         </div>
+
+        {/* 400m Geofence Status Banner */}
+        {geofenceActive && (
+          <div
+            className={`mt-3 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-[11px] font-semibold ${
+              geoState.status === 'ok'
+                ? 'border-[#2EC492]/30 bg-[#12261F] text-[#7CF2C6]'
+                : geoState.status === 'out_of_range'
+                ? 'border-red-500/40 bg-red-950/40 text-red-300'
+                : 'border-[#F5A623]/30 bg-[#241D13] text-[#F5A623]'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              {geoState.status === 'out_of_range' ? (
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-red-400" />
+              ) : (
+                <MapPin className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="truncate">
+                {geoState.status === 'ok'
+                  ? `Inside dining range (${formatDistance(geoState.distanceMeters)} · Max ${maxRangeMeters}m)`
+                  : geoState.status === 'out_of_range'
+                  ? `Outside ${maxRangeMeters}m range (${formatDistance(geoState.distanceMeters)} away)`
+                  : geoState.status === 'checking'
+                  ? 'Checking your distance from restaurant...'
+                  : 'Allow GPS to verify 400m dining range'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={checkCustomerRange}
+              className="flex shrink-0 items-center gap-1 rounded-full bg-black/30 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-black/50"
+            >
+              <RefreshCw className={`h-3 w-3 ${geoState.status === 'checking' ? 'animate-spin' : ''}`} />
+              {geoState.status === 'ok' ? 'Re-check' : 'Verify GPS'}
+            </button>
+          </div>
+        )}
 
         {/* 4 Mobile Section Tabs */}
         <div className="mt-4 grid grid-cols-4 gap-1.5 rounded-2xl bg-[#12100E] p-1">
@@ -1168,17 +1279,27 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               className="w-full bg-transparent px-2 py-1 text-xs text-[#F5EFE6] placeholder-[#7D7469] focus:outline-none"
             />
           </div>
-          <div className="flex items-center justify-between rounded-full bg-[#F5A623] p-1.5 pl-5 shadow-2xl shadow-black/60">
+          <div
+            className={`flex items-center justify-between rounded-full p-1.5 pl-5 shadow-2xl shadow-black/60 ${
+              geofenceActive && geoState.status === 'out_of_range'
+                ? 'bg-red-500/90'
+                : 'bg-[#F5A623]'
+            }`}
+          >
             <div className="text-sm font-extrabold text-[#141210]">
               {cartSummary.totalCount} {cartSummary.totalCount === 1 ? 'item' : 'items'} ·{' '}
               {formatMoney(cartSummary.totalPrice, currency)}
             </div>
             <button
               onClick={handlePlaceOrder}
-              disabled={placingOrder}
-              className="flex items-center gap-1.5 rounded-full bg-[#141210] px-5 py-2.5 text-xs font-extrabold text-[#F5EFE6] transition hover:bg-[#231F1B] active:scale-95"
+              disabled={placingOrder || (geofenceActive && geoState.status === 'out_of_range')}
+              className="flex items-center gap-1.5 rounded-full bg-[#141210] px-5 py-2.5 text-xs font-extrabold text-[#F5EFE6] transition hover:bg-[#231F1B] active:scale-95 disabled:opacity-60"
             >
-              {placingOrder ? 'Sending...' : 'Send order'}
+              {placingOrder
+                ? 'Sending...'
+                : geofenceActive && geoState.status === 'out_of_range'
+                ? `Outside ${maxRangeMeters}m`
+                : 'Send order'}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>

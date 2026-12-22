@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { haversineMeters } from './geo';
 
 const STORAGE_KEY = 'smartqr_restaurant_state_v1';
 const CHANNEL_NAME = 'smartqr_restaurant_events';
@@ -175,6 +176,10 @@ function createInitialState() {
       google_review_url: 'https://www.google.com/maps',
       whatsapp_webhook_url: '',
       low_stock_threshold: '5',
+      geofence_enabled: '1',
+      geofence_radius_m: '400',
+      restaurant_lat: '',
+      restaurant_lng: '',
       owner_pin: '1234',
       kitchen_pin: '0000',
     },
@@ -655,6 +660,33 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     const cleanCode = String(body.tableCode || '').toUpperCase();
     const table = st.tables.find((t) => t.code === cleanCode);
     if (!table) throw new Error(`Table ${cleanCode} not found`);
+
+    const geofenceOn = st.settings.geofence_enabled !== '0';
+    const restLat = Number(st.settings.restaurant_lat);
+    const restLng = Number(st.settings.restaurant_lng);
+    const maxRadius = Math.max(50, Number(st.settings.geofence_radius_m || 400));
+    if (
+      geofenceOn &&
+      Number.isFinite(restLat) &&
+      Number.isFinite(restLng) &&
+      st.settings.restaurant_lat !== '' &&
+      st.settings.restaurant_lng !== ''
+    ) {
+      const loc = body.customerLocation;
+      const cLat = Number(loc?.lat);
+      const cLng = Number(loc?.lng);
+      if (!loc || !Number.isFinite(cLat) || !Number.isFinite(cLng)) {
+        const err = new Error(`Please allow GPS location to place an order within ${maxRadius}m of the restaurant.`);
+        err.status = 403;
+        throw err;
+      }
+      const dist = Math.round(haversineMeters(restLat, restLng, cLat, cLng));
+      if (dist > maxRadius) {
+        const err = new Error(`Orders are only allowed within ${maxRadius}m of the restaurant. You are ${dist}m away.`);
+        err.status = 403;
+        throw err;
+      }
+    }
 
     const taxRate = Number(st.settings.tax_rate || 5);
     const currency = st.settings.currency || 'Rs';

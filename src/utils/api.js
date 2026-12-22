@@ -6,7 +6,61 @@ let modeProbePromise = null;
 
 const TOKEN_KEY = 'smartqr_staff_token';
 const ROLE_KEY = 'smartqr_staff_role';
+const API_BASE_KEY = 'smartqr_api_base';
 const authListeners = new Set();
+
+function normalizeBase(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+export function getConfiguredApiBase() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qp = params.get('api');
+    if (qp !== null) {
+      if (qp === '' || qp === 'clear' || qp === 'none') {
+        localStorage.removeItem(API_BASE_KEY);
+        return '';
+      }
+      const clean = normalizeBase(qp);
+      localStorage.setItem(API_BASE_KEY, clean);
+      return clean;
+    }
+    return normalizeBase(localStorage.getItem(API_BASE_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
+export function setConfiguredApiBase(url) {
+  const clean = normalizeBase(url);
+  try {
+    if (clean) localStorage.setItem(API_BASE_KEY, clean);
+    else localStorage.removeItem(API_BASE_KEY);
+  } catch {
+    // ignore
+  }
+  resolvedMode = null;
+  modeProbePromise = null;
+}
+
+function apiUrl(pathUrl) {
+  const base = getConfiguredApiBase();
+  return base ? `${base}${pathUrl}` : pathUrl;
+}
+
+export function buildTableQrUrl(code, serverProvidedQrUrl) {
+  if (typeof window === 'undefined') return serverProvidedQrUrl || '';
+  const apiBase = getConfiguredApiBase();
+  if (apiBase) {
+    const cleanPath = window.location.pathname
+      .replace(/\/index\.html$/i, '')
+      .replace(/\/$/, '');
+    return `${window.location.origin}${cleanPath}/?api=${encodeURIComponent(apiBase)}#/table/${code}`;
+  }
+  return serverProvidedQrUrl || `${window.location.origin}/table/${code}`;
+}
 
 export function getStaffSession() {
   try {
@@ -45,6 +99,7 @@ export function subscribeStaffSession(fn) {
 
 export function isStaticHostHint() {
   if (typeof window === 'undefined') return false;
+  if (getConfiguredApiBase()) return false;
   const host = window.location.hostname || '';
   return (
     window.location.protocol === 'file:' ||
@@ -55,12 +110,13 @@ export function isStaticHostHint() {
 
 export async function detectRuntimeMode() {
   if (resolvedMode) return resolvedMode;
-  if (typeof window !== 'undefined' && (window.location.protocol === 'file:' || window.location.hostname.endsWith('github.io'))) {
+  const apiBase = getConfiguredApiBase();
+  if (!apiBase && typeof window !== 'undefined' && (window.location.protocol === 'file:' || window.location.hostname.endsWith('github.io'))) {
     resolvedMode = 'static';
     return resolvedMode;
   }
   if (!modeProbePromise) {
-    modeProbePromise = fetch('/api/settings')
+    modeProbePromise = fetch(apiUrl('/api/settings'))
       .then((res) => {
         const ct = res.headers.get('content-type') || '';
         resolvedMode = res.ok && ct.includes('application/json') ? 'server' : 'static';
@@ -100,7 +156,7 @@ async function request(method, url, body) {
     headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(url, opts);
+  const res = await fetch(apiUrl(url), opts);
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('application/json')) {
     resolvedMode = 'static';
@@ -165,12 +221,24 @@ export function useLiveStream(onEvent, tableCode = null) {
     let cleanup = () => {};
     let cancelled = false;
 
+    const triggerSync = () => {
+      handlerRef.current?.('poll_sync', {});
+    };
+
     detectRuntimeMode().then((mode) => {
       if (cancelled) return;
       if (mode === 'static') {
-        cleanup = subscribeStaticEvents((evName, payload) => {
+        const unsub = subscribeStaticEvents((evName, payload) => {
           handlerRef.current?.(evName, payload);
         });
+        const onVis = () => {
+          if (document.visibilityState === 'visible') triggerSync();
+        };
+        document.addEventListener('visibilitychange', onVis);
+        cleanup = () => {
+          unsub();
+          document.removeEventListener('visibilitychange', onVis);
+        };
         return;
       }
 
@@ -179,7 +247,7 @@ export function useLiveStream(onEvent, tableCode = null) {
       if (tableCode) params.set('table', tableCode);
       if (session?.token) params.set('token', session.token);
       const qs = params.toString();
-      const source = new EventSource(`/api/stream${qs ? `?${qs}` : ''}`);
+      const source = new EventSource(apiUrl(`/api/stream${qs ? `?${qs}` : ''}`));
       const events = [
         'order_created',
         'order_updated',
@@ -205,7 +273,18 @@ export function useLiveStream(onEvent, tableCode = null) {
         return [evName, fn];
       });
 
+      // Fallback polling & wake-up sync for mobile phones whose background SSE sleeps
+      const pollTimer = setInterval(triggerSync, 4000);
+      const onVis = () => {
+        if (document.visibilityState === 'visible') triggerSync();
+      };
+      document.addEventListener('visibilitychange', onVis);
+      window.addEventListener('focus', triggerSync);
+
       cleanup = () => {
+        clearInterval(pollTimer);
+        document.removeEventListener('visibilitychange', onVis);
+        window.removeEventListener('focus', triggerSync);
         for (const [evName, fn] of listeners) {
           source.removeEventListener(evName, fn);
         }
