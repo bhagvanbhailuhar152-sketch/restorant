@@ -10,15 +10,18 @@ import {
   ExternalLink,
   MapPin,
   Minus,
+  Phone,
   Plus,
   QrCode,
   Receipt,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Star,
   Store,
+  User,
   Utensils,
   Wallet,
   Wifi,
@@ -87,6 +90,13 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const [selectedTags, setSelectedTags] = useState(['Tasty food', 'Fast service']);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+
+  // Guest Check-In (Full Name & Phone Number) state — stored per table session & sent only to backend Owner Directory
+  const [guestNameInput, setGuestNameInput] = useState('');
+  const [guestPhoneInput, setGuestPhoneInput] = useState('');
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInError, setCheckInError] = useState('');
+  const [checkedInSession, setCheckedInSession] = useState(null); // { customerId, fullName, sessionId }
 
   // 400m Geofence GPS state
   const [geoState, setGeoState] = useState({
@@ -173,6 +183,66 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const currency = settings.currency || 'Rs';
   const orders = state?.orders || [];
   const bill = state?.bill || {};
+  const activeSessionId = state?.table?.active_session_id || 'default';
+  const guestStorageKey = `gusto_guest_${String(tableCode || '').toUpperCase()}_${activeSessionId}`;
+
+  // Sync checked-in guest for this table sitting from localStorage
+  useEffect(() => {
+    if (!state?.table) return;
+    try {
+      const saved = localStorage.getItem(guestStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.customerId && parsed?.fullName && parsed?.sessionId === activeSessionId) {
+          setCheckedInSession(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setCheckedInSession(null);
+  }, [state?.table, guestStorageKey, activeSessionId]);
+
+  const handleGuestCheckIn = async (e) => {
+    e.preventDefault();
+    if (checkingIn) return;
+    setCheckInError('');
+    const cleanName = guestNameInput.trim();
+    const digits = guestPhoneInput.replace(/[^\d]/g, '');
+    if (cleanName.length < 2) {
+      setCheckInError('Please enter your full name.');
+      return;
+    }
+    if (digits.length < 10 || digits.length > 15) {
+      setCheckInError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+    setCheckingIn(true);
+    try {
+      const res = await apiPost('/api/customers/checkin', {
+        tableCode: state.table.code,
+        fullName: cleanName,
+        phone: guestPhoneInput.trim(),
+      });
+      const profile = {
+        customerId: res.customerId,
+        fullName: res.fullName,
+        sessionId: res.sessionId || activeSessionId,
+      };
+      try {
+        localStorage.setItem(guestStorageKey, JSON.stringify(profile));
+      } catch {
+        // ignore storage errors
+      }
+      setCheckedInSession(profile);
+      showToast(`Welcome, ${profile.fullName}!`);
+    } catch (err) {
+      setCheckInError(err.message || 'Could not save details. Please try again.');
+    } finally {
+      setCheckingIn(false);
+    }
+  };
 
   const geofenceActive =
     settings.geofence_enabled !== '0' &&
@@ -273,6 +343,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
 
       const payload = {
         tableCode: state.table.code,
+        customerId: checkedInSession?.customerId || null,
         notes: orderNotes,
         customerLocation,
         items: cartSummary.list.map(({ item, qty }) => ({
@@ -392,6 +463,94 @@ export default function CustomerTablePage({ tableCode, navigate }) {
           <p className="mt-2 text-sm text-slate-500">
             {error || 'Please scan a valid QR code on your dining table.'}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Ask customer for basic information (Full Name & Phone Number) right after scanning QR
+  const needsGuestCheckIn = !checkedInSession || checkedInSession.sessionId !== activeSessionId;
+  if (needsGuestCheckIn) {
+    return (
+      <div className="mx-auto flex min-h-[82vh] max-w-md items-center justify-center px-4 py-8">
+        <div className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/70">
+          <div className="flex flex-col items-center text-center">
+            <img
+              src={gustoLogo}
+              alt="Gusto Fine Dining & Bistro"
+              className="h-16 w-16 rounded-2xl border-2 border-blue-200 object-cover shadow-md"
+            />
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-700">
+              <span>{state.table.code} · {state.table.label}</span>
+              <span>·</span>
+              <span>{state.table.zone}</span>
+            </div>
+            <h1 className="mt-3 text-xl font-extrabold tracking-tight text-slate-900">
+              {settings.restaurant_name || 'Gusto Fine Dining & Bistro'}
+            </h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Please enter your basic details to open the live menu and place your order.
+            </p>
+          </div>
+
+          <form onSubmit={handleGuestCheckIn} className="mt-5 space-y-3.5">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Full Name <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="name"
+                  placeholder="Enter your full name"
+                  value={guestNameInput}
+                  onChange={(e) => setGuestNameInput(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Phone Number <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="tel"
+                  required
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Enter 10-digit mobile number"
+                  value={guestPhoneInput}
+                  onChange={(e) => setGuestPhoneInput(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {checkInError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                {checkInError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={checkingIn}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-blue-600 py-3.5 text-sm font-extrabold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700 disabled:opacity-60"
+            >
+              <span>{checkingIn ? 'Opening Menu...' : 'Continue to Menu'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+
+          <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+            <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
+            <span>Private check-in · Only visible to restaurant management</span>
+          </div>
         </div>
       </div>
     );

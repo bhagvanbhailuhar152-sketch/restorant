@@ -210,6 +210,7 @@ function createInitialState() {
       },
     ],
     reviews: [],
+    customers: [],
     seq: {
       tableId: tables.length + 1,
       menuId: menu.length + 1,
@@ -219,6 +220,7 @@ function createInitialState() {
       callId: 1,
       waId: 3,
       reviewId: 1,
+      customerId: 1,
     },
   };
 }
@@ -228,13 +230,24 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      let changed = false;
       if (parsed?.settings?.restaurant_name === 'Amber Hearth Kitchen') {
         parsed.settings.restaurant_name = 'Gusto Fine Dining & Bistro';
         parsed.settings.tagline = 'Est. 2026 · Scan · Order · Enjoy';
         parsed.settings.owner_upi_name = 'Gusto Fine Dining & Bistro';
         parsed.settings.owner_upi_id = 'gustobistro@okaxis';
-        saveState(parsed);
+        changed = true;
       }
+      if (!Array.isArray(parsed.customers)) {
+        parsed.customers = [];
+        changed = true;
+      }
+      if (!parsed.seq) parsed.seq = {};
+      if (!parsed.seq.customerId) {
+        parsed.seq.customerId = parsed.customers.length + 1;
+        changed = true;
+      }
+      if (changed) saveState(parsed);
       return parsed;
     }
   } catch {
@@ -644,6 +657,48 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     return { ok: true };
   }
 
+  // --- Customer Check-In ---
+  if (pathname === '/api/customers/checkin' && method === 'POST') {
+    const cleanCode = String(body.tableCode || '').trim().toUpperCase();
+    const table = st.tables.find((t) => t.code === cleanCode);
+    if (!table) throw new Error(`Table ${cleanCode} not found`);
+    const cleanName = String(body.fullName || '').trim().replace(/\s+/g, ' ');
+    const cleanPhone = String(body.phone || '').trim().replace(/\s+/g, ' ');
+    const digits = cleanPhone.replace(/[^\d]/g, '');
+    if (cleanName.length < 2) throw new Error('Please enter your full name (at least 2 characters).');
+    if (digits.length < 10 || digits.length > 15) throw new Error('Please enter a valid 10-digit phone number.');
+    const normalized = digits.length > 10 ? digits.slice(-10) : digits;
+    const now = new Date().toISOString();
+    let cust = st.customers.find((c) => c.session_id === table.active_session_id && c.phone_normalized === normalized);
+    if (cust) {
+      cust.full_name = cleanName;
+      cust.phone = cleanPhone;
+      cust.table_code = table.code;
+      cust.last_visited_at = now;
+    } else {
+      cust = {
+        id: st.seq.customerId++,
+        full_name: cleanName,
+        phone: cleanPhone,
+        phone_normalized: normalized,
+        table_code: table.code,
+        session_id: table.active_session_id,
+        last_visited_at: now,
+        created_at: now,
+      };
+      st.customers.unshift(cust);
+    }
+    saveState(st);
+    emitStaticEvent('customer_registered', { tableCode: table.code });
+    return {
+      checkedIn: true,
+      customerId: cust.id,
+      fullName: cust.full_name,
+      tableCode: table.code,
+      sessionId: table.active_session_id,
+    };
+  }
+
   // --- Orders ---
   if (pathname === '/api/orders' && method === 'GET') {
     assertRole('kitchen', headers, st);
@@ -720,11 +775,21 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     const taxAmount = Math.round((subtotal * taxRate) / 100);
     const totalAmount = subtotal + taxAmount;
     const now = new Date().toISOString();
+    let resolvedCustomerId = body.customerId ? Number(body.customerId) : null;
+    if (!resolvedCustomerId) {
+      const matchCust = st.customers.find((c) => c.table_code === cleanCode && c.session_id === table.active_session_id);
+      if (matchCust) resolvedCustomerId = matchCust.id;
+    }
+    if (resolvedCustomerId) {
+      const custObj = st.customers.find((c) => c.id === resolvedCustomerId);
+      if (custObj) custObj.last_visited_at = now;
+    }
     const order = {
       id: orderId,
       order_number: orderNumber,
       table_code: cleanCode,
       session_id: table.active_session_id,
+      customer_id: resolvedCustomerId,
       status: 'received',
       notes: String(body.notes || ''),
       subtotal,
@@ -844,6 +909,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         .filter((o) => ['placed', 'received', 'preparing', 'ready'].includes(o.status) || ['pending_verification', 'requested_cash'].includes(o.payment_status))
         .map((o) => o.table_code)
     );
+    const todayStr = new Date().toISOString().slice(0, 10);
     return {
       kpis: {
         ordersToday: sales.ordersToday,
@@ -851,6 +917,8 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         staffOnShift: Number(st.settings.staff_on_shift || 12),
         menuItemsCount: st.menu.length,
         outOfStockCount: st.menu.filter((m) => !m.in_stock).length,
+        customersCount: st.customers.length,
+        todayCustomersCount: st.customers.filter((c) => String(c.last_visited_at).slice(0, 10) === todayStr).length,
         todayRevenue: sales.todayRevenue,
         onlineRevenue: sales.onlineRevenue,
         cashRevenue: sales.cashRevenue,
@@ -863,6 +931,44 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
       recentReviews: st.reviews.slice(0, 12),
       settings: st.settings,
     };
+  }
+
+  if (pathname === '/api/owner/customers' && method === 'GET') {
+    assertRole('owner', headers, st);
+    const visits = new Map();
+    for (const c of st.customers) {
+      visits.set(c.phone_normalized, (visits.get(c.phone_normalized) || 0) + 1);
+    }
+    return [...st.customers]
+      .sort((a, b) => b.last_visited_at.localeCompare(a.last_visited_at))
+      .map((c) => {
+        const table = st.tables.find((t) => t.code === c.table_code);
+        let custOrders = st.orders.filter((o) => o.customer_id === c.id && o.status !== 'cancelled');
+        if (custOrders.length === 0) {
+          custOrders = st.orders.filter(
+            (o) => o.table_code === c.table_code && o.session_id === c.session_id && !o.customer_id && o.status !== 'cancelled'
+          );
+        }
+        const totalSpent = custOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+        const latest = custOrders[0] || null;
+        const allPaid = custOrders.length > 0 && custOrders.every((o) => o.payment_status === 'paid');
+        return {
+          id: c.id,
+          full_name: c.full_name,
+          phone: c.phone,
+          table_code: c.table_code,
+          session_id: c.session_id,
+          last_visited_at: c.last_visited_at,
+          created_at: c.created_at,
+          total_visits: visits.get(c.phone_normalized) || 1,
+          orders_count: custOrders.length,
+          total_spent: totalSpent,
+          latest_order_number: latest ? latest.order_number : null,
+          latest_order_status: latest ? latest.status : 'browsing',
+          payment_status: allPaid ? 'paid' : latest ? latest.payment_status : 'none',
+          is_active_session: table?.active_session_id === c.session_id,
+        };
+      });
   }
 
   if (pathname === '/api/owner/send-daily-report' && method === 'POST') {

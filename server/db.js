@@ -105,7 +105,24 @@ db.exec(`
     clicked_google INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    phone_normalized TEXT NOT NULL,
+    table_code TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    last_visited_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
 `);
+
+// Safe column migration for existing SQLite databases
+const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+if (!orderCols.includes('customer_id')) {
+  db.exec('ALTER TABLE orders ADD COLUMN customer_id INTEGER DEFAULT NULL;');
+}
 
 function newSessionId() {
   return crypto.randomBytes(8).toString('hex');

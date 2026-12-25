@@ -9,17 +9,20 @@ import {
   ExternalLink,
   MapPin,
   MessageCircle,
+  Phone,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
   Save,
+  Search,
   Settings,
   Star,
   Store,
   Trash2,
   TrendingUp,
   Upload,
+  Users,
   Utensils,
 } from 'lucide-react';
 import {
@@ -41,6 +44,7 @@ import gustoLogo from '../assets/gusto-logo.jpg';
 
 const TABS = [
   { id: 'overview', label: 'Overview & WhatsApp' },
+  { id: 'customers', label: 'Customer Details' },
   { id: 'menu', label: 'Live Menu & Stock' },
   { id: 'tables', label: 'Tables & QR Codes' },
   { id: 'orders', label: 'Orders & Reviews' },
@@ -53,6 +57,9 @@ export default function OwnerDashboardPage({ navigate }) {
   const [menu, setMenu] = useState([]);
   const [tables, setTables] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerTableFilter, setCustomerTableFilter] = useState('ALL');
   const [settingsForm, setSettingsForm] = useState({});
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -87,16 +94,18 @@ export default function OwnerDashboardPage({ navigate }) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [ov, mn, tb, ords] = await Promise.all([
+      const [ov, mn, tb, ords, custs] = await Promise.all([
         apiGet('/api/owner/overview'),
         apiGet('/api/menu'),
         apiGet('/api/tables'),
         apiGet('/api/orders?scope=today'),
+        apiGet('/api/owner/customers'),
       ]);
       setOverview(ov);
       setMenu(mn);
       setTables(tb);
       setOrders(ords);
+      setCustomers(custs || []);
       setSettingsForm(ov.settings || {});
     } finally {
       setLoading(false);
@@ -349,6 +358,15 @@ export default function OwnerDashboardPage({ navigate }) {
               }`}
             >
               {t.label}
+              {t.id === 'customers' && customers.length > 0 && (
+                <span
+                  className={`ml-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    tab === t.id ? 'bg-white text-blue-700' : 'bg-blue-100 text-blue-700'
+                  }`}
+                >
+                  {customers.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -1144,6 +1162,291 @@ export default function OwnerDashboardPage({ navigate }) {
           </div>
         </div>
       )}
+
+      {/* ================= TAB: CUSTOMER DETAILS (OWNER ONLY) ================= */}
+      {tab === 'customers' && (() => {
+        const filteredCustomers = customers.filter((c) => {
+          if (customerTableFilter !== 'ALL' && c.table_code !== customerTableFilter) return false;
+          if (!customerSearch.trim()) return true;
+          const q = customerSearch.toLowerCase();
+          return (
+            String(c.full_name || '').toLowerCase().includes(q) ||
+            String(c.phone || '').toLowerCase().includes(q) ||
+            String(c.table_code || '').toLowerCase().includes(q)
+          );
+        });
+        const repeatGuests = customers.filter((c) => c.total_visits > 1).length;
+        const totalGuestRevenue = customers.reduce((s, c) => s + Number(c.total_spent || 0), 0);
+
+        const exportCustomersCsv = () => {
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const header = ['Full Name', 'Phone Number', 'Table', 'Visits', 'Orders', 'Total Spent', 'Last Visit'];
+          const rows = filteredCustomers.map((c) => [
+            c.full_name,
+            c.phone,
+            c.table_code,
+            c.total_visits,
+            c.orders_count,
+            c.total_spent,
+            c.last_visited_at,
+          ]);
+          const csv = [header, ...rows].map((r) => r.map(esc).join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `gusto-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
+          <div className="mt-6 space-y-5">
+            {/* Filter & Export Header */}
+            <div className="flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                  <Users className="h-4 w-4 text-blue-600" /> Customer Details Directory
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Private guest names &amp; phone numbers collected on QR scan (visible to Owner only)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={exportCustomersCsv}
+                disabled={filteredCustomers.length === 0}
+                className="flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-extrabold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </button>
+            </div>
+
+            {/* Summary KPIs */}
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
+                <div className="text-xl font-black text-blue-600 sm:text-3xl">{customers.length}</div>
+                <div className="mt-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">Total Customers</div>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
+                <div className="text-xl font-black text-slate-900 sm:text-3xl">{repeatGuests}</div>
+                <div className="mt-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">Repeat Visits</div>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
+                <div className="text-xl font-black text-emerald-600 sm:text-3xl">
+                  {formatMoney(totalGuestRevenue, currency)}
+                </div>
+                <div className="mt-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">Guest Revenue</div>
+              </div>
+            </div>
+
+            {/* Search & Table Filter */}
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search by customer name, phone number or table..."
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-slate-900 placeholder-slate-400 shadow-xs focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <select
+                value={customerTableFilter}
+                onChange={(e) => setCustomerTableFilter(e.target.value)}
+                className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none"
+              >
+                <option value="ALL">All Tables</option>
+                {tables.map((t) => (
+                  <option key={t.code} value={t.code}>
+                    {t.code} · {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Empty State or Customer Table / Mobile Cards */}
+            {filteredCustomers.length === 0 ? (
+              <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+                <Users className="mx-auto h-8 w-8 text-blue-400" />
+                <div className="mt-2 text-sm font-extrabold text-slate-900">
+                  No customer details recorded yet
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  When a guest scans any Table QR code and enters their Full Name &amp; Phone Number, their details appear here in real time.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Desktop Table */}
+                <div className="hidden overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm md:block">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-5 py-3.5">Customer Name</th>
+                          <th className="px-4 py-3.5">Phone Number</th>
+                          <th className="px-4 py-3.5">Table</th>
+                          <th className="px-4 py-3.5">Orders &amp; Spend</th>
+                          <th className="px-4 py-3.5">Check-In Time</th>
+                          <th className="px-5 py-3.5 text-right">Quick Contact</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredCustomers.map((c) => {
+                          const waDigits = String(c.phone || '').replace(/[^\d]/g, '');
+                          const initial = String(c.full_name || '?').trim().charAt(0).toUpperCase();
+                          return (
+                            <tr key={c.id} className="transition hover:bg-blue-50/40">
+                              <td className="px-5 py-3.5">
+                                <div className="flex items-center gap-3">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-black text-blue-700">
+                                    {initial}
+                                  </div>
+                                  <div>
+                                    <div className="flex items-center gap-2 font-extrabold text-slate-900">
+                                      <span>{c.full_name}</span>
+                                      {c.is_active_session && (
+                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                          Seated
+                                        </span>
+                                      )}
+                                      {c.total_visits > 1 && (
+                                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                          {c.total_visits}× visits
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">ID #{c.id}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 font-mono text-xs font-bold text-slate-800">
+                                {c.phone}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <span className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-extrabold text-blue-700">
+                                  {c.table_code}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="font-extrabold text-slate-900">
+                                  {formatMoney(c.total_spent, currency)}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {c.orders_count} {c.orders_count === 1 ? 'order' : 'orders'} ·{' '}
+                                  <span className="uppercase">{c.latest_order_status}</span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 text-slate-600">
+                                <div>{new Date(c.last_visited_at).toLocaleDateString()}</div>
+                                <div className="text-[11px] text-slate-400">
+                                  {new Date(c.last_visited_at).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </div>
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <a
+                                    href={`tel:${c.phone}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-blue-300 hover:text-blue-600"
+                                  >
+                                    <Phone className="h-3 w-3" /> Call
+                                  </a>
+                                  {waDigits && (
+                                    <a
+                                      href={`https://wa.me/${waDigits}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                                    >
+                                      <MessageCircle className="h-3 w-3" /> WhatsApp
+                                    </a>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Mobile Customer Cards */}
+                <div className="space-y-3 md:hidden">
+                  {filteredCustomers.map((c) => {
+                    const waDigits = String(c.phone || '').replace(/[^\d]/g, '');
+                    return (
+                      <div
+                        key={c.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-extrabold text-slate-900">{c.full_name}</span>
+                              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700">
+                                {c.table_code}
+                              </span>
+                              {c.is_active_session && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  Seated
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 font-mono text-xs font-bold text-blue-600">{c.phone}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-sm font-black text-slate-900">
+                              {formatMoney(c.total_spent, currency)}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {c.orders_count} orders
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px]">
+                          <span className="text-slate-500">
+                            {new Date(c.last_visited_at).toLocaleString([], {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={`tel:${c.phone}`}
+                              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-700"
+                            >
+                              <Phone className="h-3 w-3" /> Call
+                            </a>
+                            {waDigits && (
+                              <a
+                                href={`https://wa.me/${waDigits}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-bold text-emerald-700"
+                              >
+                                <MessageCircle className="h-3 w-3" /> WA
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ================= TAB 5: PAYMENT QR & SETTINGS ================= */}
       {tab === 'settings' && (

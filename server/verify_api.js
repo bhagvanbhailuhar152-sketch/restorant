@@ -84,9 +84,36 @@ async function run() {
     const lemonade = t8State.data.menu.find((m) => m.name === 'Mint Lemonade');
     assert.ok(burger && lemonade);
 
-    // 3. Place direct order on T08 (no staff auth required for customer)
+    // 2b. Guest check-in validation + owner-only privacy guarantees
+    assert.equal((await api('GET', '/api/owner/customers')).status, 401);
+    assert.equal((await api('GET', '/api/owner/customers', undefined, kitchenToken)).status, 403);
+
+    const badCheckin = await api('POST', '/api/customers/checkin', {
+      tableCode: 'T08',
+      fullName: 'Karan Shah',
+      phone: '12345',
+    });
+    assert.equal(badCheckin.status, 400);
+
+    const checkinRes = await api('POST', '/api/customers/checkin', {
+      tableCode: 'T08',
+      fullName: 'Karan Shah',
+      phone: '9876543210',
+    });
+    assert.equal(checkinRes.status, 201);
+    assert.equal(checkinRes.data.checkedIn, true);
+    const customerId = checkinRes.data.customerId;
+    assert.ok(customerId > 0);
+
+    // Public table state must NOT expose guest phone/name
+    const t8AfterCheckin = await api('GET', '/api/tables/T08/state');
+    assert.equal(JSON.stringify(t8AfterCheckin.data).includes('9876543210'), false);
+    assert.equal(JSON.stringify(t8AfterCheckin.data).includes('Karan Shah'), false);
+
+    // 3. Place direct order on T08 linked to customerId (no staff auth required for customer)
     const orderRes = await api('POST', '/api/orders', {
       tableCode: 'T08',
+      customerId,
       notes: 'Less ice please',
       items: [
         { menuItemId: burger.id, quantity: 2 },
@@ -99,9 +126,22 @@ async function run() {
     assert.equal(orderRes.data.subtotal, burger.price * 2 + lemonade.price);
     const orderId = orderRes.data.id;
 
-    // 4. Verify Kitchen Display sees it & transition through stages (with kitchenToken)
+    // 4. Verify Kitchen Display sees order but NEVER receives customer name or phone number
     const kds1 = await api('GET', '/api/orders?scope=kitchen', undefined, kitchenToken);
     assert.ok(kds1.data.some((o) => o.id === orderId && o.status === 'received'));
+    assert.equal(JSON.stringify(kds1.data).includes('9876543210'), false);
+    assert.equal(JSON.stringify(kds1.data).includes('Karan Shah'), false);
+
+    // Verify Owner Customer Details directory sees guest details + order spend
+    const ownerCustomers = await api('GET', '/api/owner/customers', undefined, ownerToken);
+    assert.equal(ownerCustomers.status, 200);
+    const karan = ownerCustomers.data.find((c) => c.id === customerId);
+    assert.ok(karan);
+    assert.equal(karan.full_name, 'Karan Shah');
+    assert.equal(karan.phone, '9876543210');
+    assert.equal(karan.table_code, 'T08');
+    assert.equal(karan.orders_count, 1);
+    assert.equal(karan.total_spent, orderRes.data.total_amount);
 
     const prepRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'preparing' }, kitchenToken);
     assert.equal(prepRes.status, 200);

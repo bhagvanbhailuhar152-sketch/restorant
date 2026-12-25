@@ -77,7 +77,8 @@ const sseClients = new Set();
 function broadcast(event, payload = {}) {
   const data = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
   for (const client of sseClients) {
-    // Do not leak owner WhatsApp logs or other tables' orders to unauthenticated customer streams
+    // Do not leak owner WhatsApp logs, customer PII events, or other tables' orders
+    if (event === 'customer_registered' && client.staffRole !== 'owner') continue;
     if (!client.staffRole) {
       if (event === 'whatsapp_alert' || event === 'review_added') continue;
       if (client.tableCode) {
@@ -101,6 +102,10 @@ function broadcast(event, payload = {}) {
     }
   }
 }
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, status: 'up', timestamp: new Date().toISOString() });
+});
 
 app.get('/api/stream', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
@@ -713,6 +718,70 @@ app.get('/api/tables/:code/state', (req, res) => {
   });
 });
 
+function normalizePhoneDigits(phone) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+function upsertCustomerCheckIn({ table, fullName, phone }) {
+  const cleanName = String(fullName || '').trim().replace(/\s+/g, ' ');
+  const cleanPhone = String(phone || '').trim().replace(/\s+/g, ' ');
+  const allDigits = cleanPhone.replace(/[^\d]/g, '');
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    const err = new Error('Please enter your full name (at least 2 characters).');
+    err.status = 400;
+    throw err;
+  }
+  if (allDigits.length < 10 || allDigits.length > 15) {
+    const err = new Error('Please enter a valid 10-digit phone number.');
+    err.status = 400;
+    throw err;
+  }
+
+  const normalized = normalizePhoneDigits(allDigits);
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare('SELECT * FROM customers WHERE session_id = ? AND phone_normalized = ? LIMIT 1')
+    .get(table.active_session_id, normalized);
+
+  if (existing) {
+    db.prepare('UPDATE customers SET full_name = ?, phone = ?, table_code = ?, last_visited_at = ? WHERE id = ?')
+      .run(cleanName, cleanPhone, table.code, now, existing.id);
+    return db.prepare('SELECT * FROM customers WHERE id = ?').get(existing.id);
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO customers (full_name, phone, phone_normalized, table_code, session_id, last_visited_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(cleanName, cleanPhone, normalized, table.code, table.active_session_id, now, now);
+
+  return db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
+}
+
+app.post('/api/customers/checkin', (req, res) => {
+  const { tableCode, fullName, phone } = req.body || {};
+  const cleanCode = String(tableCode || '').trim().toUpperCase();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+  if (!table) return res.status(404).json({ error: `Table ${cleanCode} not found.` });
+
+  try {
+    const customer = upsertCustomerCheckIn({ table, fullName, phone });
+    broadcast('customer_registered', { tableCode: table.code });
+    res.status(201).json({
+      checkedIn: true,
+      customerId: customer.id,
+      fullName: customer.full_name,
+      tableCode: table.code,
+      sessionId: table.active_session_id,
+    });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || 'Invalid guest details.' });
+  }
+});
+
 // --- Orders & Kitchen Display Endpoints ---
 app.get('/api/orders', requireRole('kitchen'), (req, res) => {
   const scope = req.query.scope || 'kitchen';
@@ -733,7 +802,7 @@ app.get('/api/orders', requireRole('kitchen'), (req, res) => {
 });
 
 app.post('/api/orders', async (req, res) => {
-  const { tableCode, items, notes = '', customerLocation = null } = req.body || {};
+  const { tableCode, items, notes = '', customerLocation = null, customerId = null, customerName = '', customerPhone = '' } = req.body || {};
   const cleanCode = String(tableCode || '').trim().toUpperCase();
   const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
   if (!table) return res.status(404).json({ error: `Table ${cleanCode} not found.` });
@@ -801,15 +870,39 @@ app.post('/api/orders', async (req, res) => {
   const orderNumber = maxOrderNum + 1;
   const now = new Date().toISOString();
 
+  let resolvedCustomerId = null;
+  if (customerId) {
+    const cust = db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(customerId));
+    if (cust) {
+      resolvedCustomerId = cust.id;
+      db.prepare('UPDATE customers SET last_visited_at = ? WHERE id = ?').run(now, cust.id);
+    }
+  }
+  if (!resolvedCustomerId && customerName && customerPhone) {
+    try {
+      const cust = upsertCustomerCheckIn({ table, fullName: customerName, phone: customerPhone });
+      resolvedCustomerId = cust.id;
+      broadcast('customer_registered', { tableCode: table.code });
+    } catch {
+      // Optional fallback on direct API calls
+    }
+  }
+  if (!resolvedCustomerId) {
+    const sessionCust = db
+      .prepare('SELECT id FROM customers WHERE table_code = ? AND session_id = ? ORDER BY last_visited_at DESC LIMIT 1')
+      .get(table.code, table.active_session_id);
+    if (sessionCust) resolvedCustomerId = sessionCust.id;
+  }
+
   const orderInfo = db
     .prepare(
       `INSERT INTO orders (
-        order_number, table_code, session_id, status, notes,
+        order_number, table_code, session_id, customer_id, status, notes,
         subtotal, tax_amount, total_amount, estimated_minutes,
         payment_method, payment_status, created_at, received_at
-      ) VALUES (?, ?, ?, 'received', ?, ?, ?, ?, ?, NULL, 'unpaid', ?, ?)`
+      ) VALUES (?, ?, ?, ?, 'received', ?, ?, ?, ?, ?, NULL, 'unpaid', ?, ?)`
     )
-    .run(orderNumber, table.code, table.active_session_id, String(notes || '').trim(), subtotal, taxAmount, totalAmount, estimatedMinutes, now, now);
+    .run(orderNumber, table.code, table.active_session_id, resolvedCustomerId, String(notes || '').trim(), subtotal, taxAmount, totalAmount, estimatedMinutes, now, now);
 
   const orderId = orderInfo.lastInsertRowid;
   const insertLine = db.prepare(
@@ -1075,6 +1168,12 @@ app.get('/api/owner/overview', requireRole('owner'), (_req, res) => {
     .prepare('SELECT * FROM menu_items WHERE stock_count <= ? OR in_stock = 0 ORDER BY stock_count ASC')
     .all(Number(settings.low_stock_threshold || 5));
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const customersCount = db.prepare('SELECT COUNT(*) AS c FROM customers').get().c;
+  const todayCustomersCount = db
+    .prepare('SELECT COUNT(*) AS c FROM customers WHERE substr(last_visited_at, 1, 10) = ?')
+    .get(todayStr).c;
+
   res.json({
     kpis: {
       ordersToday: sales.ordersToday,
@@ -1082,6 +1181,8 @@ app.get('/api/owner/overview', requireRole('owner'), (_req, res) => {
       staffOnShift: Number(settings.staff_on_shift || 12),
       menuItemsCount,
       outOfStockCount,
+      customersCount,
+      todayCustomersCount,
       todayRevenue: sales.todayRevenue,
       onlineRevenue: sales.onlineRevenue,
       cashRevenue: sales.cashRevenue,
@@ -1094,6 +1195,54 @@ app.get('/api/owner/overview', requireRole('owner'), (_req, res) => {
     recentReviews,
     settings,
   });
+});
+
+// --- Owner-Only Customer Details Directory ---
+app.get('/api/owner/customers', requireRole('owner'), (_req, res) => {
+  const rows = db.prepare('SELECT * FROM customers ORDER BY last_visited_at DESC, id DESC LIMIT 500').all();
+  const visitCounts = new Map();
+  for (const row of rows) {
+    visitCounts.set(row.phone_normalized, (visitCounts.get(row.phone_normalized) || 0) + 1);
+  }
+
+  const activeTableRows = db.prepare('SELECT code, active_session_id FROM dining_tables').all();
+  const activeSessionByTable = new Map(activeTableRows.map((t) => [t.code, t.active_session_id]));
+
+  const detailed = rows.map((c) => {
+    let custOrders = db
+      .prepare("SELECT * FROM orders WHERE customer_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
+      .all(c.id);
+    if (custOrders.length === 0) {
+      custOrders = db
+        .prepare(
+          "SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND customer_id IS NULL AND status != 'cancelled' ORDER BY created_at DESC"
+        )
+        .all(c.table_code, c.session_id);
+    }
+
+    const totalSpent = custOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const latest = custOrders[0] || null;
+    const allPaid = custOrders.length > 0 && custOrders.every((o) => o.payment_status === 'paid');
+
+    return {
+      id: c.id,
+      full_name: c.full_name,
+      phone: c.phone,
+      table_code: c.table_code,
+      session_id: c.session_id,
+      last_visited_at: c.last_visited_at,
+      created_at: c.created_at,
+      total_visits: visitCounts.get(c.phone_normalized) || 1,
+      orders_count: custOrders.length,
+      total_spent: totalSpent,
+      latest_order_number: latest ? latest.order_number : null,
+      latest_order_status: latest ? latest.status : 'browsing',
+      payment_status: allPaid ? 'paid' : latest ? latest.payment_status : 'none',
+      is_active_session: activeSessionByTable.get(c.table_code) === c.session_id,
+    };
+  });
+
+  res.json(detailed);
 });
 
 app.post('/api/owner/send-daily-report', requireRole('owner'), async (_req, res) => {
