@@ -187,12 +187,33 @@ async function run() {
     assert.equal(blockedOrder.status, 400);
     await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 1 }, ownerToken);
 
-    // 8. Owner overview & WhatsApp daily sales report (ownerToken)
+    // 8. Owner overview & WhatsApp daily sales report + PDF Invoice data (ownerToken)
     const ov = await api('GET', '/api/owner/overview', undefined, ownerToken);
     assert.equal(ov.status, 200);
     assert.ok(ov.data.kpis.ordersToday >= 1);
     assert.equal(ov.data.settings.owner_whatsapp, '+918160987756');
     assert.ok(ov.data.sales.whatsappUrl.includes('wa.me/918160987756'));
+    assert.ok(ov.data.sales.reportDate);
+    assert.ok(Array.isArray(ov.data.sales.todayOrdersList) && ov.data.sales.todayOrdersList.length >= 1);
+    assert.equal(
+      ov.data.sales.todaySubtotal + ov.data.sales.todayTax,
+      ov.data.sales.todayRevenue
+    );
+
+    const { pathToFileURL } = require('node:url');
+    const pdfMod = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'utils', 'invoicePdf.mjs')).href);
+    const pdfBytes = pdfMod.buildDailySalesInvoicePdfBytes({
+      settings: ov.data.settings,
+      sales: ov.data.sales,
+    });
+    const pdfText = Buffer.from(pdfBytes).toString('latin1');
+    assert.ok(pdfText.startsWith('%PDF-1.4\n'));
+    assert.ok(pdfText.endsWith('%%EOF\n'));
+    assert.ok(pdfText.includes('DAILY SALES INVOICE'));
+    assert.ok(pdfText.includes('Gusto Fine Dining'));
+    const startxrefMatch = pdfText.match(/startxref\n(\d+)\n%%EOF/);
+    assert.ok(startxrefMatch);
+    assert.ok(pdfText.slice(Number(startxrefMatch[1])).startsWith('xref\n'));
 
     const waReport = await api('POST', '/api/owner/send-daily-report', {}, ownerToken);
     assert.equal(waReport.status, 200);

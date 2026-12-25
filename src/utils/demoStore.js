@@ -273,16 +273,21 @@ function saveState(st) {
 function computeSales(st) {
   const currency = st.settings.currency || 'Rs';
   const todayStr = new Date().toISOString().slice(0, 10);
-  const todayOrders = st.orders.filter(
-    (o) => o.created_at.slice(0, 10) === todayStr && o.status !== 'cancelled'
-  );
+  const todayOrders = st.orders
+    .filter((o) => o.created_at.slice(0, 10) === todayStr && o.status !== 'cancelled')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const ordersToday = todayOrders.length;
+  const todaySubtotal = todayOrders.reduce((s, o) => s + Number(o.subtotal || 0), 0);
+  const todayTax = todayOrders.reduce((s, o) => s + Number(o.tax_amount || 0), 0);
   const todayRevenue = todayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
   const onlineRevenue = todayOrders
     .filter((o) => o.payment_method === 'online' && o.payment_status === 'paid')
     .reduce((s, o) => s + Number(o.total_amount || 0), 0);
   const cashRevenue = todayOrders
     .filter((o) => (o.payment_method === 'cash' || o.payment_method === 'counter') && o.payment_status === 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const unpaidRevenue = todayOrders
+    .filter((o) => o.payment_status !== 'paid')
     .reduce((s, o) => s + Number(o.total_amount || 0), 0);
 
   const itemStats = new Map();
@@ -330,12 +335,17 @@ function computeSales(st) {
   ].join('\n');
 
   return {
+    reportDate: todayStr,
     ordersToday,
+    todaySubtotal,
+    todayTax,
     todayRevenue,
     onlineRevenue,
     cashRevenue,
+    unpaidRevenue,
     avgOrder,
     topItems,
+    todayOrdersList: todayOrders,
     sevenDaySales,
     dailyReportText,
     whatsappUrl: buildWaLink(st.settings.owner_whatsapp, dailyReportText),

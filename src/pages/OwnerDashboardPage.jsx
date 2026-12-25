@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   MapPin,
   MessageCircle,
   Phone,
@@ -24,6 +25,7 @@ import {
   Upload,
   Users,
   Utensils,
+  X,
 } from 'lucide-react';
 import {
   apiDelete,
@@ -39,6 +41,7 @@ import {
 } from '../utils/api';
 import { getBrowserLocation } from '../utils/geo';
 import { playChime } from '../utils/sound';
+import { downloadDailySalesInvoicePdf } from '../utils/invoicePdf.mjs';
 import QrImage, { downloadQrPng } from '../components/QrImage';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -64,6 +67,7 @@ export default function OwnerDashboardPage({ navigate }) {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [copiedReport, setCopiedReport] = useState(false);
+  const [showDailyInvoice, setShowDailyInvoice] = useState(false);
   const [apiBaseInput, setApiBaseInput] = useState(getConfiguredApiBase);
   const [capturingGps, setCapturingGps] = useState(false);
 
@@ -442,7 +446,7 @@ export default function OwnerDashboardPage({ navigate }) {
 
       {/* ================= TAB 1: OVERVIEW & WHATSAPP ================= */}
       {tab === 'overview' && (
-        <div className="mt-6 space-y-6">
+        <div className={`mt-6 space-y-6 ${showDailyInvoice ? 'no-print' : ''}`}>
           {getCachedRuntimeMode() === 'static' && (
             <div className="flex flex-col justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs shadow-sm sm:flex-row sm:items-center">
               <div className="text-slate-700">
@@ -618,26 +622,49 @@ export default function OwnerDashboardPage({ navigate }) {
                   })}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-blue-100 pt-3">
-                  <button
-                    onClick={() => {
-                      navigator.clipboard?.writeText(sales.dailyReportText).catch(() => {});
-                      setCopiedReport(true);
-                      setTimeout(() => setCopiedReport(false), 2000);
-                    }}
-                    className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900"
-                  >
-                    {copiedReport ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedReport ? 'Copied Report Text' : 'Copy WhatsApp Text'}
-                  </button>
-                  <a
-                    href={sales.whatsappUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 hover:underline"
-                  >
-                    Open in WhatsApp <ExternalLink className="h-3 w-3" />
-                  </a>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(sales.dailyReportText).catch(() => {});
+                        setCopiedReport(true);
+                        setTimeout(() => setCopiedReport(false), 2000);
+                      }}
+                      className="flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900"
+                    >
+                      {copiedReport ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedReport ? 'Copied Text' : 'Copy Text'}
+                    </button>
+                    <a
+                      href={sales.whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 hover:underline"
+                    >
+                      Open WhatsApp <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowDailyInvoice(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-extrabold text-blue-700 shadow-xs hover:bg-blue-50"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Invoice Page
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadDailySalesInvoicePdf({ settings: settingsForm, sales, orders });
+                        showToast('Daily Sales Invoice PDF downloaded!');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700"
+                    >
+                      <Download className="h-3.5 w-3.5" /> PDF
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1689,6 +1716,295 @@ export default function OwnerDashboardPage({ navigate }) {
           </div>
         </form>
       )}
+
+      {/* ================= DAILY SALES REPORT INVOICE / PDF MODAL PAGE ================= */}
+      {showDailyInvoice && (() => {
+        const reportDate = sales.reportDate || new Date().toISOString().slice(0, 10);
+        const invoiceNo = `INV-GUSTO-${reportDate.replace(/-/g, '')}`;
+        const todayOrderList =
+          Array.isArray(sales.todayOrdersList) && sales.todayOrdersList.length
+            ? sales.todayOrdersList
+            : orders.filter((o) => String(o.created_at || '').slice(0, 10) === reportDate && o.status !== 'cancelled');
+        const subtotal =
+          sales.todaySubtotal !== undefined
+            ? sales.todaySubtotal
+            : todayOrderList.reduce((s, o) => s + Number(o.subtotal || 0), 0);
+        const taxTotal =
+          sales.todayTax !== undefined
+            ? sales.todayTax
+            : todayOrderList.reduce((s, o) => s + Number(o.tax_amount || 0), 0);
+        const unpaidTotal =
+          sales.unpaidRevenue !== undefined
+            ? sales.unpaidRevenue
+            : todayOrderList
+                .filter((o) => o.payment_status !== 'paid')
+                .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+
+        return (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-3 backdrop-blur-xs sm:p-6 print:static print:inset-auto print:overflow-visible print:bg-white print:p-0">
+            {/* Modal Action Bar (hidden when printing) */}
+            <div className="no-print mx-auto mb-3 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-lg">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-blue-600" />
+                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">
+                  Daily Sales Report Invoice
+                </span>
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
+                  {invoiceNo}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadDailySalesInvoicePdf({ settings: settingsForm, sales, orders: todayOrderList });
+                    showToast('Daily Sales Invoice PDF downloaded!');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:border-blue-300"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDailyInvoice(false)}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  <X className="h-3.5 w-3.5" /> Close
+                </button>
+              </div>
+            </div>
+
+            {/* Printable A4 Invoice Document */}
+            <div className="mx-auto max-w-3xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl print:max-w-none print:rounded-none print:border-0 print:shadow-none">
+              {/* Royal Blue Invoice Header */}
+              <div className="flex flex-col justify-between gap-4 bg-blue-600 p-6 text-white sm:flex-row sm:items-center">
+                <div className="flex items-center gap-3.5">
+                  <img
+                    src={gustoLogo}
+                    alt="Gusto"
+                    className="h-14 w-14 rounded-2xl border-2 border-white/40 object-cover shadow-md"
+                  />
+                  <div>
+                    <h2 className="text-xl font-black tracking-tight">
+                      {settingsForm.restaurant_name || 'Gusto Fine Dining & Bistro'}
+                    </h2>
+                    <p className="text-xs text-blue-100">
+                      {settingsForm.tagline || 'Est. 2026 · Scan · Order · Enjoy'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-blue-100">
+                      WhatsApp: {settingsForm.owner_whatsapp || '+918160987756'} · UPI:{' '}
+                      {settingsForm.owner_upi_id || '-'}
+                    </p>
+                  </div>
+                </div>
+                <div className="sm:text-right">
+                  <div className="text-xs font-black uppercase tracking-widest text-blue-100">
+                    Daily Sales Invoice
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-extrabold">{invoiceNo}</div>
+                  <div className="text-xs text-blue-100">Date: {reportDate}</div>
+                  <div className="text-[11px] text-blue-100">
+                    Tax / GST Rate: {settingsForm.tax_rate || 5}%
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-5 p-5 sm:p-6">
+                {/* Summary KPI Strip */}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Orders Today
+                    </div>
+                    <div className="mt-1 text-2xl font-black text-blue-600">{kpis.ordersToday}</div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Subtotal
+                    </div>
+                    <div className="mt-1 text-xl font-black text-slate-900">
+                      {formatMoney(subtotal, currency)}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      GST / Tax ({settingsForm.tax_rate || 5}%)
+                    </div>
+                    <div className="mt-1 text-xl font-black text-slate-900">
+                      {formatMoney(taxTotal, currency)}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                      Gross Sales
+                    </div>
+                    <div className="mt-1 text-xl font-black text-emerald-700">
+                      {formatMoney(kpis.todayRevenue, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Payment Method Breakdown */}
+                <div className="grid grid-cols-2 gap-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4 text-xs sm:grid-cols-4">
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500">Online UPI Paid</div>
+                    <div className="mt-0.5 font-extrabold text-slate-900">
+                      {formatMoney(kpis.onlineRevenue, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500">Cash / Counter Paid</div>
+                    <div className="mt-0.5 font-extrabold text-slate-900">
+                      {formatMoney(kpis.cashRevenue, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500">Unpaid / Pending</div>
+                    <div className="mt-0.5 font-extrabold text-amber-700">
+                      {formatMoney(unpaidTotal, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-500">Avg Order Value</div>
+                    <div className="mt-0.5 font-extrabold text-blue-700">
+                      {formatMoney(kpis.avgOrder, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Top Selling Items */}
+                <div>
+                  <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-blue-700">
+                    Top Selling Items Today
+                  </h3>
+                  <div className="overflow-hidden rounded-2xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] font-bold text-slate-500">
+                        <tr>
+                          <th className="px-4 py-2.5">Dish Name</th>
+                          <th className="px-4 py-2.5 text-center">Qty Sold</th>
+                          <th className="px-4 py-2.5 text-right">Revenue</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(sales.topItems || []).length === 0 ? (
+                          <tr>
+                            <td colSpan={3} className="px-4 py-3 text-center text-slate-500">
+                              No items sold yet today.
+                            </td>
+                          </tr>
+                        ) : (
+                          sales.topItems.map((it, idx) => (
+                            <tr key={it.item_name}>
+                              <td className="px-4 py-2 font-bold text-slate-900">
+                                {idx + 1}. {it.item_name}
+                              </td>
+                              <td className="px-4 py-2 text-center font-semibold text-slate-700">
+                                {it.qty}×
+                              </td>
+                              <td className="px-4 py-2 text-right font-extrabold text-slate-900">
+                                {formatMoney(it.revenue, currency)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Itemized Today's Orders Invoice Table */}
+                <div>
+                  <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-blue-700">
+                    Itemized Daily Orders Ledger ({todayOrderList.length})
+                  </h3>
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-blue-600 text-[11px] font-bold text-white">
+                        <tr>
+                          <th className="px-3 py-2.5">Order</th>
+                          <th className="px-3 py-2.5">Table</th>
+                          <th className="px-3 py-2.5">Time</th>
+                          <th className="px-3 py-2.5">Items</th>
+                          <th className="px-3 py-2.5">Payment</th>
+                          <th className="px-3 py-2.5 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {todayOrderList.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-4 py-4 text-center text-slate-500">
+                              No orders recorded today.
+                            </td>
+                          </tr>
+                        ) : (
+                          todayOrderList.map((ord) => (
+                            <tr key={ord.id}>
+                              <td className="px-3 py-2 font-black text-slate-900">
+                                #{ord.order_number}
+                              </td>
+                              <td className="px-3 py-2 font-bold text-blue-700">{ord.table_code}</td>
+                              <td className="px-3 py-2 text-slate-500">
+                                {new Date(ord.created_at).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </td>
+                              <td className="px-3 py-2 text-slate-700">
+                                {(ord.items || []).map((i) => `${i.quantity}× ${i.item_name}`).join(', ')}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                    ord.payment_status === 'paid'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {(ord.payment_method || 'pending').toUpperCase()} · {ord.payment_status}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-extrabold text-slate-900">
+                                {formatMoney(ord.total_amount, currency)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      <tfoot className="border-t-2 border-blue-200 bg-blue-50/70">
+                        <tr>
+                          <td colSpan={5} className="px-3 py-3 text-xs font-extrabold text-blue-900">
+                            GRAND TOTAL ({todayOrderList.length} ORDERS · SUBTOTAL{' '}
+                            {formatMoney(subtotal, currency)} + TAX {formatMoney(taxTotal, currency)})
+                          </td>
+                          <td className="px-3 py-3 text-right text-sm font-black text-blue-700">
+                            {formatMoney(kpis.todayRevenue, currency)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Authorized Invoice Footer */}
+                <div className="flex flex-col justify-between gap-2 border-t border-slate-200 pt-4 text-[11px] text-slate-500 sm:flex-row sm:items-center">
+                  <span>
+                    System Verified Daily Report · {settingsForm.restaurant_name || 'Gusto Fine Dining & Bistro'}
+                  </span>
+                  <span>Generated: {new Date().toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

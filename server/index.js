@@ -267,10 +267,12 @@ function computeDailySalesData() {
   const todayStr = new Date().toISOString().slice(0, 10);
 
   const todayOrders = db
-    .prepare("SELECT * FROM orders WHERE substr(created_at, 1, 10) = ? AND status != 'cancelled'")
+    .prepare("SELECT * FROM orders WHERE substr(created_at, 1, 10) = ? AND status != 'cancelled' ORDER BY created_at DESC")
     .all(todayStr);
 
   const ordersToday = todayOrders.length;
+  const todaySubtotal = todayOrders.reduce((s, o) => s + Number(o.subtotal || 0), 0);
+  const todayTax = todayOrders.reduce((s, o) => s + Number(o.tax_amount || 0), 0);
   const todayRevenue = todayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
   const onlineRevenue = todayOrders
     .filter((o) => o.payment_method === 'online' && o.payment_status === 'paid')
@@ -278,6 +280,10 @@ function computeDailySalesData() {
   const cashRevenue = todayOrders
     .filter((o) => (o.payment_method === 'cash' || o.payment_method === 'counter') && o.payment_status === 'paid')
     .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const unpaidRevenue = todayOrders
+    .filter((o) => o.payment_status !== 'paid')
+    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const todayOrdersList = attachItemsToOrders(todayOrders);
 
   const topItems = db
     .prepare(`
@@ -328,12 +334,17 @@ function computeDailySalesData() {
   ].join('\n');
 
   return {
+    reportDate: todayStr,
     ordersToday,
+    todaySubtotal,
+    todayTax,
     todayRevenue,
     onlineRevenue,
     cashRevenue,
+    unpaidRevenue,
     avgOrder,
     topItems,
+    todayOrdersList,
     sevenDaySales,
     dailyReportText,
     whatsappUrl: buildWaLink(settings.owner_whatsapp, dailyReportText),
