@@ -26,6 +26,7 @@ import {
   Wallet,
   Wifi,
   ArrowRight,
+  X,
 } from 'lucide-react';
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
 import { formatDistance, getBrowserLocation, haversineMeters } from '../utils/geo';
@@ -70,6 +71,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const [vegOnly, setVegOnly] = useState(false);
   const [cart, setCart] = useState({}); // { [menuItemId]: qty }
   const [orderNotes, setOrderNotes] = useState('');
+  const [showOrderConfirm, setShowOrderConfirm] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -305,6 +307,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const cartSummary = useMemo(() => {
     let totalCount = 0;
     let totalPrice = 0;
+    let maxPrep = 10;
     const list = [];
     for (const [idStr, qty] of Object.entries(cart)) {
       if (qty <= 0) continue;
@@ -312,10 +315,27 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       if (!item || !item.in_stock) continue;
       totalCount += qty;
       totalPrice += Number(item.price) * qty;
+      if (Number(item.prep_minutes) > maxPrep) maxPrep = Number(item.prep_minutes);
       list.push({ item, qty });
     }
-    return { totalCount, totalPrice, list };
-  }, [cart, menu]);
+    const taxRate = Number(settings.tax_rate || 5);
+    const taxAmount = Math.round((totalPrice * taxRate) / 100);
+    return {
+      totalCount,
+      totalPrice,
+      taxRate,
+      taxAmount,
+      grandTotal: totalPrice + taxAmount,
+      maxPrep,
+      list,
+    };
+  }, [cart, menu, settings.tax_rate]);
+
+  useEffect(() => {
+    if (cartSummary.totalCount === 0 && showOrderConfirm) {
+      setShowOrderConfirm(false);
+    }
+  }, [cartSummary.totalCount, showOrderConfirm]);
 
   const updateCart = (itemId, delta) => {
     setCart((prev) => {
@@ -354,6 +374,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       const created = await apiPost('/api/orders', payload);
       setCart({});
       setOrderNotes('');
+      setShowOrderConfirm(false);
       await fetchState();
       setActiveTab('track');
       showToast(`Order #${created.order_number} sent straight to kitchen!`);
@@ -1426,17 +1447,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       )}
 
       {/* Sticky Bottom Cart Bar */}
-      {activeTab === 'menu' && cartSummary.totalCount > 0 && (
+      {activeTab === 'menu' && cartSummary.totalCount > 0 && !showOrderConfirm && (
         <div className="fixed bottom-3 left-1/2 z-40 w-[94%] max-w-md -translate-x-1/2">
-          <div className="mb-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur-md">
-            <input
-              type="text"
-              value={orderNotes}
-              onChange={(e) => setOrderNotes(e.target.value)}
-              placeholder="Kitchen note (optional, e.g. less spicy, extra chutney)..."
-              className="w-full bg-transparent px-2 py-1 text-xs text-slate-900 placeholder-slate-400 focus:outline-none"
-            />
-          </div>
           <div
             className={`flex items-center justify-between rounded-full p-1.5 pl-5 shadow-2xl ${
               geofenceActive && geoState.status === 'out_of_range'
@@ -1449,17 +1461,164 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               {formatMoney(cartSummary.totalPrice, currency)}
             </div>
             <button
-              onClick={handlePlaceOrder}
-              disabled={placingOrder || (geofenceActive && geoState.status === 'out_of_range')}
+              type="button"
+              onClick={() => setShowOrderConfirm(true)}
+              disabled={geofenceActive && geoState.status === 'out_of_range'}
               className="flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs font-extrabold text-blue-700 shadow-sm transition hover:bg-blue-50 active:scale-95 disabled:opacity-60"
             >
-              {placingOrder
-                ? 'Sending...'
-                : geofenceActive && geoState.status === 'out_of_range'
+              {geofenceActive && geoState.status === 'out_of_range'
                 ? `Outside ${maxRangeMeters}m`
-                : 'Send order'}
+                : 'Review & Order'}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Order Confirmation Summary Modal (Shows all selected items & bill before placing order) */}
+      {showOrderConfirm && cartSummary.totalCount > 0 && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-3 backdrop-blur-xs sm:items-center">
+          <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-blue-50/70 px-5 py-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                  <span>{state.table.code} · {state.table.label}</span>
+                  {checkedInSession?.fullName && <span>· {checkedInSession.fullName}</span>}
+                </div>
+                <h3 className="mt-1.5 text-lg font-extrabold text-slate-900">
+                  Confirm Your Order
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Please check your selected dishes and total before sending to the kitchen.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOrderConfirm(false)}
+                aria-label="Close order confirmation"
+                className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Selected Items Review List */}
+            <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+              <div className="space-y-2.5">
+                {cartSummary.list.map(({ item, qty }) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="text-xl">{item.emoji}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              item.is_veg ? 'bg-emerald-500' : 'bg-red-500'
+                            }`}
+                          />
+                          <span className="truncate text-sm font-bold text-slate-900">
+                            {item.name}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatMoney(item.price, currency)} × {qty}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => updateCart(item.id, -1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="min-w-5 text-center text-xs font-extrabold text-slate-900">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateCart(item.id, 1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <span className="min-w-16 text-right font-mono text-xs font-extrabold text-slate-900">
+                        {formatMoney(Number(item.price) * qty, currency)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Kitchen Note */}
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Kitchen Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={orderNotes}
+                  onChange={(e) => setOrderNotes(e.target.value)}
+                  placeholder="e.g. less spicy, extra chutney, no onion..."
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              {/* Bill Summary Breakdown */}
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs">
+                <div className="flex justify-between text-slate-600">
+                  <span>Items Subtotal ({cartSummary.totalCount} items)</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatMoney(cartSummary.totalPrice, currency)}
+                  </span>
+                </div>
+                <div className="mt-1 flex justify-between text-slate-600">
+                  <span>GST / Tax ({cartSummary.taxRate}%)</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatMoney(cartSummary.taxAmount, currency)}
+                  </span>
+                </div>
+                <div className="mt-1 flex justify-between text-slate-600">
+                  <span>Estimated Prep Time</span>
+                  <span className="font-bold text-blue-700">~{cartSummary.maxPrep}–{cartSummary.maxPrep + 5} min</span>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between border-t border-blue-200 pt-2.5">
+                  <span className="text-sm font-extrabold text-slate-900">Total Payable</span>
+                  <span className="text-lg font-black text-blue-700">
+                    {formatMoney(cartSummary.grandTotal, currency)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Confirm Buttons */}
+            <div className="flex items-center gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setShowOrderConfirm(false)}
+                disabled={placingOrder}
+                className="flex-1 rounded-full border border-slate-200 bg-white py-3 text-xs font-extrabold text-slate-700 hover:bg-slate-100"
+              >
+                ← Edit Menu
+              </button>
+              <button
+                type="button"
+                onClick={handlePlaceOrder}
+                disabled={placingOrder || (geofenceActive && geoState.status === 'out_of_range')}
+                className="flex flex-[1.5] items-center justify-center gap-1.5 rounded-full bg-blue-600 py-3 text-xs font-extrabold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {placingOrder ? 'Sending Order...' : 'Confirm & Place Order'}
+              </button>
+            </div>
           </div>
         </div>
       )}
