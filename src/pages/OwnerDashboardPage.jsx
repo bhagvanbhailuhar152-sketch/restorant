@@ -40,6 +40,11 @@ import {
   useLiveStream,
 } from '../utils/api';
 import { getBrowserLocation } from '../utils/geo';
+import {
+  buildReviewPageUrl,
+  isPlaceholderGoogleUrl,
+  resolveGoogleReviewTarget,
+} from '../utils/reviewUrl';
 import { playChime } from '../utils/sound';
 import { downloadDailySalesInvoicePdf } from '../utils/invoicePdf.mjs';
 import QrImage, { downloadQrPng } from '../components/QrImage';
@@ -70,6 +75,8 @@ export default function OwnerDashboardPage({ navigate }) {
   const [showDailyInvoice, setShowDailyInvoice] = useState(false);
   const [apiBaseInput, setApiBaseInput] = useState(getConfiguredApiBase);
   const [capturingGps, setCapturingGps] = useState(false);
+  const [reviewQrTable, setReviewQrTable] = useState('GENERAL');
+  const [copiedReviewUrl, setCopiedReviewUrl] = useState(false);
 
   // New Menu Item form
   const [newDish, setNewDish] = useState({
@@ -1029,6 +1036,95 @@ export default function OwnerDashboardPage({ navigate }) {
             </button>
           </div>
 
+          {/* Permanent Google Review Page QR Standee Card */}
+          {(() => {
+            const googleReviewLink = settingsForm.google_review_url || overview?.settings?.google_review_url || '';
+            const permanentReviewUrl = buildReviewPageUrl({
+              tableCode: reviewQrTable === 'GENERAL' ? '' : reviewQrTable,
+              googleReviewUrl: googleReviewLink,
+            });
+            return (
+              <div className="rounded-3xl border border-blue-200 bg-gradient-to-br from-blue-50/80 via-white to-amber-50/50 p-5 shadow-sm">
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="max-w-xl space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Permanent Live · Google Review QR Standee
+                    </div>
+                    <h3 className="text-lg font-black text-slate-900">
+                      Dedicated Google Review Page QR
+                    </h3>
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      Place this QR on your reception desk, bill folders, or table tents. Scanning opens your dedicated 5-star Google Review portal directly.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <select
+                        value={reviewQrTable}
+                        onChange={(e) => setReviewQrTable(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="GENERAL">Counter / Reception Standee (All Tables)</option>
+                        {tables.map((t) => (
+                          <option key={t.code} value={t.code}>
+                            {t.code} · {t.label} Review QR
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => navigate(reviewQrTable === 'GENERAL' ? '/review' : `/review/${reviewQrTable}`)}
+                        className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700"
+                      >
+                        <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" /> Open Review Page
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(permanentReviewUrl);
+                          setCopiedReviewUrl(true);
+                          setTimeout(() => setCopiedReviewUrl(false), 2000);
+                          showToast('Permanent Google Review link copied!');
+                        }}
+                        className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-300"
+                      >
+                        {copiedReviewUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedReviewUrl ? 'Copied' : 'Copy Live URL'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadQrPng(
+                            permanentReviewUrl,
+                            reviewQrTable === 'GENERAL'
+                              ? 'Google-Review-QR.png'
+                              : `Google-Review-QR-${reviewQrTable}.png`
+                          )
+                        }
+                        className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                      >
+                        <Download className="h-3.5 w-3.5" /> PNG QR
+                      </button>
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-slate-500">
+                      {permanentReviewUrl}
+                    </div>
+                  </div>
+
+                  <div className="mx-auto shrink-0 rounded-2xl border border-slate-200 bg-white p-3 text-center shadow-sm sm:mx-0">
+                    <QrImage
+                      value={permanentReviewUrl}
+                      alt="Permanent Google Review QR"
+                      className="h-36 w-36"
+                    />
+                    <div className="mt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                      Scan to Review ★
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {tables.map((t) => (
               <div
@@ -1174,7 +1270,16 @@ export default function OwnerDashboardPage({ navigate }) {
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-base font-extrabold text-slate-900">Guest Reviews</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">Guest Reviews</h2>
+              <button
+                type="button"
+                onClick={() => navigate('/review')}
+                className="text-xs font-bold text-blue-600 hover:underline"
+              >
+                Open Live Review Page →
+              </button>
+            </div>
             {recentReviews.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 text-center text-xs text-slate-500 shadow-sm">
                 No guest reviews submitted yet today.
@@ -1185,10 +1290,22 @@ export default function OwnerDashboardPage({ navigate }) {
                   key={rev.id}
                   className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">
-                      {rev.table_code}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">
+                        {rev.table_code}
+                      </span>
+                      {rev.reviewer_name && (
+                        <span className="text-xs font-extrabold text-slate-900">
+                          {rev.reviewer_name}
+                        </span>
+                      )}
+                      {rev.source === 'review_page' && (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                          Review Page
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-0.5">
                       {Array.from({ length: rev.rating }).map((_, i) => (
                         <Star key={i} className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
@@ -1564,11 +1681,46 @@ export default function OwnerDashboardPage({ navigate }) {
               />
             </div>
 
-            <Field
-              label="Google Review Link (opens from 'How was your meal?')"
-              value={settingsForm.google_review_url || ''}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, google_review_url: v }))}
-            />
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <Field
+                label="Google Review Link (e.g. https://g.page/r/YOUR_ID/review)"
+                value={settingsForm.google_review_url || ''}
+                onChange={(v) => setSettingsForm((s) => ({ ...s, google_review_url: v }))}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span
+                  className={`font-semibold ${
+                    isPlaceholderGoogleUrl(settingsForm.google_review_url)
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
+                  }`}
+                >
+                  {isPlaceholderGoogleUrl(settingsForm.google_review_url)
+                    ? 'Using automatic Google Maps restaurant search fallback until you paste your direct g.page review URL.'
+                    : '✓ Custom Google Review URL active'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={resolveGoogleReviewTarget(
+                      settingsForm.google_review_url,
+                      settingsForm.restaurant_name
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-blue-600 hover:underline"
+                  >
+                    Test Google Link <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/review')}
+                    className="font-bold text-blue-600 hover:underline"
+                  >
+                    Open Review Page →
+                  </button>
+                </div>
+              </div>
+            </div>
 
             {/* 400m Geofencing Location Lock */}
             <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4">

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gusto · Smart QR Restaurant</title>
+    <script>
+      (function () {
+        var hit = window.location.pathname.match(/^(.*?)(\/(?:review(?:\/[^/]+)?|table\/[^/]+|kitchen|owner))\/?$/i);
+        if (hit) {
+          var base = hit[1] || '';
+          var route = hit[2];
+          window.location.replace(base + '/' + (window.location.search || '') + '#' + route);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <p>Redirecting... <a href="./">Return to Gusto Smart QR</a></p>
+  </body>
+</html>

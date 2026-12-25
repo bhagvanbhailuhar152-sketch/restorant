@@ -1132,6 +1132,86 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
 });
 
 // --- Reviews Endpoints ---
+function buildReviewSummary(rows) {
+  const totalReviews = rows.length;
+  const sumRating = rows.reduce((s, r) => s + Number(r.rating || 0), 0);
+  const averageRating = totalReviews > 0 ? Number((sumRating / totalReviews).toFixed(1)) : 5.0;
+  const fiveStarCount = rows.filter((r) => Number(r.rating) === 5).length;
+  const googleClickCount = rows.filter((r) => Number(r.clicked_google) === 1).length;
+
+  const tagCounts = new Map();
+  for (const r of rows) {
+    const parsedTags = Array.isArray(r.tags) ? r.tags : JSON.parse(r.tags || '[]');
+    for (const t of parsedTags) {
+      tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+    }
+  }
+  const topTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([tag, count]) => ({ tag, count }));
+
+  const recentHighlights = rows
+    .map((r) => ({
+      id: r.id,
+      table_code: r.table_code,
+      reviewer_name: r.reviewer_name || '',
+      rating: Number(r.rating || 5),
+      tags: Array.isArray(r.tags) ? r.tags : JSON.parse(r.tags || '[]'),
+      comment: r.comment || '',
+      created_at: r.created_at,
+    }))
+    .filter((r) => r.rating >= 4 && (r.comment || r.tags.length > 0))
+    .slice(0, 6);
+
+  return {
+    totalReviews,
+    averageRating,
+    fiveStarCount,
+    googleClickCount,
+    topTags,
+    recentHighlights,
+  };
+}
+
+app.get('/api/review/qr', async (req, res) => {
+  const tableCode = String(req.query.table || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+  const targetUrl = tableCode ? `${getBaseUrl(req)}/review/${tableCode}` : `${getBaseUrl(req)}/review`;
+
+  if (req.query.format === 'dataurl') {
+    const dataUrl = await QRCode.toDataURL(targetUrl, {
+      width: 480,
+      margin: 2,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+    });
+    return res.json({ tableCode: tableCode || null, url: targetUrl, dataUrl });
+  }
+
+  const pngBuffer = await QRCode.toBuffer(targetUrl, {
+    width: 480,
+    margin: 2,
+    color: { dark: '#0F172A', light: '#FFFFFF' },
+  });
+  res.setHeader('Content-Type', 'image/png');
+  if (req.query.download === '1') {
+    const fname = tableCode ? `Google-Review-QR-${tableCode}.png` : 'Google-Review-QR.png';
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+  }
+  res.send(pngBuffer);
+});
+
+app.get('/api/reviews/summary', (_req, res) => {
+  const rows = db
+    .prepare(
+      'SELECT id, table_code, reviewer_name, source, rating, tags, comment, clicked_google, created_at FROM reviews ORDER BY created_at DESC LIMIT 200'
+    )
+    .all();
+  res.json(buildReviewSummary(rows));
+});
+
 app.get('/api/reviews', requireRole('owner'), (_req, res) => {
   const rows = db.prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 50').all();
   res.json(
@@ -1142,23 +1222,62 @@ app.get('/api/reviews', requireRole('owner'), (_req, res) => {
   );
 });
 
-app.post('/api/reviews', (req, res) => {
-  const { tableCode, rating, tags = [], comment = '', clickedGoogle = false } = req.body || {};
-  const cleanCode = String(tableCode || 'T01').trim().toUpperCase();
-  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode);
+app.post('/api/reviews', async (req, res) => {
+  const {
+    tableCode = 'GENERAL',
+    rating,
+    tags = [],
+    comment = '',
+    reviewerName = '',
+    source = 'table',
+    clickedGoogle = false,
+  } = req.body || {};
+  const cleanCode = String(tableCode || 'GENERAL')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '') || 'GENERAL';
+  const cleanReviewer = String(reviewerName || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  const cleanSource = source === 'review_page' ? 'review_page' : 'table';
+  const cleanTags = Array.isArray(tags)
+    ? tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 10)
+    : [];
+  const cleanComment = String(comment || '').trim().slice(0, 600);
+  const table = cleanCode !== 'GENERAL' ? db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(cleanCode) : null;
   const sessionId = table ? table.active_session_id : null;
   const numericRating = Math.min(5, Math.max(1, Number(rating) || 5));
   const now = new Date().toISOString();
 
   const info = db
     .prepare(
-      'INSERT INTO reviews (table_code, session_id, rating, tags, comment, clicked_google, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO reviews (table_code, session_id, reviewer_name, source, rating, tags, comment, clicked_google, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
-    .run(cleanCode, sessionId, numericRating, JSON.stringify(Array.isArray(tags) ? tags : []), String(comment || ''), clickedGoogle ? 1 : 0, now);
+    .run(
+      cleanCode,
+      sessionId,
+      cleanReviewer,
+      cleanSource,
+      numericRating,
+      JSON.stringify(cleanTags),
+      cleanComment,
+      clickedGoogle ? 1 : 0,
+      now
+    );
 
   const created = db.prepare('SELECT * FROM reviews WHERE id = ?').get(info.lastInsertRowid);
   const parsed = { ...created, tags: JSON.parse(created.tags || '[]') };
   broadcast('review_added', parsed);
+
+  if (numericRating <= 3) {
+    const who = cleanReviewer ? `${cleanReviewer} (${cleanCode})` : cleanCode;
+    await logWhatsAppAlert({
+      eventType: 'review_alert',
+      title: `Guest feedback alert · ${numericRating}★ (${who})`,
+      subtitle: cleanTags.join(', ') || 'Needs attention',
+      amountText: `${numericRating}★`,
+      messageBody: `⭐ *Guest Feedback Alert (${numericRating}★)*\nSource: ${who}\nTags: ${cleanTags.join(', ') || 'None'}\nComment: ${cleanComment || 'No comment'}`,
+    });
+  }
+
   res.status(201).json(parsed);
 });
 

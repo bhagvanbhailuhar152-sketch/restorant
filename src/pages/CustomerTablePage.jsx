@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
 import { formatDistance, getBrowserLocation, haversineMeters } from '../utils/geo';
+import { resolveGoogleReviewTarget } from '../utils/reviewUrl';
 import { playChime } from '../utils/sound';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -445,20 +446,38 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const handleSubmitReview = async (openGoogle) => {
     if (submittingReview) return;
     setSubmittingReview(true);
+    const targetUrl = resolveGoogleReviewTarget(settings.google_review_url, settings.restaurant_name);
+    let googleWin = null;
+    if (openGoogle) {
+      try {
+        googleWin = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      } catch {
+        googleWin = null;
+      }
+    }
     try {
       await apiPost('/api/reviews', {
         tableCode: state.table.code,
         rating,
         tags: selectedTags,
         comment: reviewComment,
+        source: 'table',
         clickedGoogle: openGoogle,
       });
       await fetchState();
-      showToast('Thank you for your feedback!');
-      if (openGoogle && settings.google_review_url) {
-        window.open(settings.google_review_url, '_blank', 'noopener,noreferrer');
-      }
+      showToast(
+        openGoogle && !googleWin
+          ? 'Feedback saved! Tap "Open Google Reviews" below.'
+          : 'Thank you for your feedback!'
+      );
     } catch (e) {
+      if (googleWin) {
+        try {
+          googleWin.close();
+        } catch {
+          // ignore
+        }
+      }
       showToast(e.message || 'Could not submit review');
     } finally {
       setSubmittingReview(false);
@@ -1079,6 +1098,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               setReviewComment={setReviewComment}
               submitting={submittingReview}
               onSubmit={handleSubmitReview}
+              onOpenFullPage={() => navigate(`/review/${state.table.code}`)}
             />
           )}
         </div>
@@ -1190,21 +1210,20 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               setReviewComment={setReviewComment}
               submitting={submittingReview}
               onSubmit={handleSubmitReview}
+              onOpenFullPage={() => navigate(`/review/${state.table.code}`)}
             />
           ) : (
             <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-center">
               <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" />
               <p className="mt-2 text-sm font-bold text-slate-900">Thank you for rating us {state.review?.rating}★!</p>
-              {settings.google_review_url && (
-                <a
-                  href={settings.google_review_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white"
-                >
-                  Open Google Reviews <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+              <a
+                href={resolveGoogleReviewTarget(settings.google_review_url, settings.restaurant_name)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white"
+              >
+                Open Google Reviews <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             </div>
           )}
         </div>
@@ -1449,6 +1468,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   setReviewComment={setReviewComment}
                   submitting={submittingReview}
                   onSubmit={handleSubmitReview}
+                  onOpenFullPage={() => navigate(`/review/${state.table.code}`)}
                 />
               ) : (
                 <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-center">
@@ -1456,16 +1476,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   <h3 className="mt-2 text-sm font-extrabold text-slate-900">
                     Thank you for your {state.review?.rating}-Star review!
                   </h3>
-                  {settings.google_review_url && (
-                    <a
-                      href={settings.google_review_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-3 inline-flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white"
-                    >
-                      Review us on Google <ArrowRight className="h-3.5 w-3.5" />
-                    </a>
-                  )}
+                  <a
+                    href={resolveGoogleReviewTarget(settings.google_review_url, settings.restaurant_name)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-xs font-extrabold text-white"
+                  >
+                    Review us on Google <ArrowRight className="h-3.5 w-3.5" />
+                  </a>
                 </div>
               )}
             </>
@@ -1662,6 +1680,7 @@ function ReviewCard({
   setReviewComment,
   submitting,
   onSubmit,
+  onOpenFullPage,
 }) {
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-5 text-center shadow-md">
@@ -1745,6 +1764,17 @@ function ReviewCard({
       >
         Submit feedback directly
       </button>
+      {onOpenFullPage && (
+        <div className="mt-2.5 border-t border-slate-100 pt-2.5">
+          <button
+            type="button"
+            onClick={onOpenFullPage}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+          >
+            Open Full Google Review Page <ExternalLink className="h-3 w-3" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

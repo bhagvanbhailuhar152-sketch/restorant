@@ -123,6 +123,13 @@ const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.nam
 if (!orderCols.includes('customer_id')) {
   db.exec('ALTER TABLE orders ADD COLUMN customer_id INTEGER DEFAULT NULL;');
 }
+const reviewCols = db.prepare('PRAGMA table_info(reviews)').all().map((c) => c.name);
+if (!reviewCols.includes('reviewer_name')) {
+  db.exec("ALTER TABLE reviews ADD COLUMN reviewer_name TEXT NOT NULL DEFAULT '';");
+}
+if (!reviewCols.includes('source')) {
+  db.exec("ALTER TABLE reviews ADD COLUMN source TEXT NOT NULL DEFAULT 'table';");
+}
 
 function newSessionId() {
   return crypto.randomBytes(8).toString('hex');

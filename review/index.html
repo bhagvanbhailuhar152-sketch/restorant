@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gusto · Google Review</title>
+    <script>
+      (function () {
+        var p = window.location.pathname.replace(/\/review(?:\.html|\/index\.html|\/)?$/i, '');
+        var target = (p || '') + '/' + (window.location.search || '') + '#/review';
+        window.location.replace(target);
+      })();
+    </script>
+    <noscript>
+      <meta http-equiv="refresh" content="0;url=../#/review" />
+    </noscript>
+  </head>
+  <body>
+    <p>Opening Google Review page... <a href="../#/review">Continue</a></p>
+  </body>
+</html>

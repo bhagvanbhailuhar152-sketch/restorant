@@ -225,7 +225,7 @@ async function run() {
     assert.equal(waReport.status, 200);
     assert.ok(waReport.data.dailyReportText.includes('Daily Sales Report'));
 
-    // 9. Post-meal review (public)
+    // 9. Post-meal review (public) + Standalone Google Review Page endpoints
     const revRes = await api('POST', '/api/reviews', {
       tableCode: 'T08',
       rating: 5,
@@ -235,6 +235,50 @@ async function run() {
     });
     assert.equal(revRes.status, 201);
     assert.equal(revRes.data.rating, 5);
+
+    const revPageRes = await api('POST', '/api/reviews', {
+      tableCode: 'GENERAL',
+      reviewerName: 'Aarav Patel',
+      source: 'review_page',
+      rating: 5,
+      tags: ['Great ambience', 'Friendly staff'],
+      comment: 'Best dining experience!',
+      clickedGoogle: true,
+    });
+    assert.equal(revPageRes.status, 201);
+    assert.equal(revPageRes.data.reviewer_name, 'Aarav Patel');
+    assert.equal(revPageRes.data.source, 'review_page');
+
+    const lowRevRes = await api('POST', '/api/reviews', {
+      tableCode: 'GENERAL',
+      reviewerName: 'Priya',
+      source: 'review_page',
+      rating: 2,
+      tags: ['Wait time'],
+      comment: 'Food took 35 mins',
+      clickedGoogle: false,
+    });
+    assert.equal(lowRevRes.status, 201);
+
+    const revSummary = await api('GET', '/api/reviews/summary');
+    assert.equal(revSummary.status, 200);
+    assert.equal(revSummary.data.totalReviews, 3);
+    assert.equal(revSummary.data.fiveStarCount, 2);
+    assert.ok(revSummary.data.recentHighlights.some((h) => h.reviewer_name === 'Aarav Patel'));
+    assert.equal(revSummary.data.recentHighlights.some((h) => h.rating <= 3), false);
+
+    const revQr = await api('GET', '/api/review/qr?format=dataurl');
+    assert.equal(revQr.status, 200);
+    assert.ok(revQr.data.dataUrl.startsWith('data:image/png;base64,'));
+    assert.ok(revQr.data.url.endsWith('/review'));
+
+    const revQrTable = await api('GET', '/api/review/qr?table=T05&format=dataurl');
+    assert.equal(revQrTable.status, 200);
+    assert.ok(revQrTable.data.url.endsWith('/review/T05'));
+
+    const ovAfterRev = await api('GET', '/api/owner/overview', undefined, ownerToken);
+    assert.equal(ovAfterRev.status, 200);
+    assert.ok(ovAfterRev.data.whatsappLogs.some((l) => l.event_type === 'review_alert'));
 
     // 10. 400m Geofencing verification
     const setGeo = await api(
@@ -283,10 +327,12 @@ async function run() {
     assert.equal(postClear.data.orders.length, 0);
 
     // 11. HTML fallback serves built dist/index.html
-    const htmlRes = await fetch(`${baseUrl}/table/T05`);
-    assert.equal(htmlRes.status, 200);
-    const html = await htmlRes.text();
-    assert.ok(html.includes('<div id="root"></div>'));
+    for (const p of ['/table/T05', '/review', '/review/T05']) {
+      const htmlRes = await fetch(`${baseUrl}${p}`);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.ok(html.includes('<div id="root"></div>'));
+    }
 
     console.log('ALL END-TO-END SECURITY & WORKFLOW ASSERTIONS PASSED!');
   } finally {

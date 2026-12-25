@@ -85,7 +85,7 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
       desc: 'Google feedback',
       icon: Star,
       color: 'text-amber-500',
-      onClick: () => navigate('/table/T05'),
+      onClick: () => navigate('/review'),
     },
   ];
 
@@ -127,6 +127,12 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-blue-600 px-5 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-700 sm:w-auto"
               >
                 Select Your Table <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => navigate('/review')}
+                className="flex w-full items-center justify-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-5 py-3 text-xs font-extrabold text-amber-800 shadow-xs hover:bg-amber-100 sm:w-auto"
+              >
+                <Star className="h-4 w-4 fill-amber-400 text-amber-500" /> Leave Google Review
               </button>
 
               {isStaffLoggedIn && (

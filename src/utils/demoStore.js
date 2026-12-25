@@ -898,24 +898,89 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
   }
 
   // --- Reviews ---
+  if (pathname === '/api/reviews/summary' && method === 'GET') {
+    const rows = st.reviews || [];
+    const totalReviews = rows.length;
+    const sumRating = rows.reduce((s, r) => s + Number(r.rating || 0), 0);
+    const averageRating = totalReviews > 0 ? Number((sumRating / totalReviews).toFixed(1)) : 5.0;
+    const fiveStarCount = rows.filter((r) => Number(r.rating) === 5).length;
+    const googleClickCount = rows.filter((r) => Number(r.clicked_google) === 1).length;
+    const tagCounts = new Map();
+    for (const r of rows) {
+      for (const t of r.tags || []) {
+        tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      }
+    }
+    const topTags = Array.from(tagCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([tag, count]) => ({ tag, count }));
+    const recentHighlights = rows
+      .filter((r) => Number(r.rating) >= 4 && (r.comment || (r.tags && r.tags.length > 0)))
+      .slice(0, 6)
+      .map((r) => ({
+        id: r.id,
+        table_code: r.table_code,
+        reviewer_name: r.reviewer_name || '',
+        rating: Number(r.rating || 5),
+        tags: r.tags || [],
+        comment: r.comment || '',
+        created_at: r.created_at,
+      }));
+    return {
+      totalReviews,
+      averageRating,
+      fiveStarCount,
+      googleClickCount,
+      topTags,
+      recentHighlights,
+    };
+  }
   if (pathname === '/api/reviews' && method === 'GET') {
     assertRole('owner', headers, st);
     return st.reviews;
   }
   if (pathname === '/api/reviews' && method === 'POST') {
-    const code = String(body.tableCode || 'T01').toUpperCase();
-    const table = st.tables.find((t) => t.code === code);
+    const code =
+      String(body.tableCode || 'GENERAL')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '') || 'GENERAL';
+    const table = code !== 'GENERAL' ? st.tables.find((t) => t.code === code) : null;
+    const numericRating = Math.min(5, Math.max(1, Number(body.rating) || 5));
+    const cleanTags = Array.isArray(body.tags)
+      ? body.tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 10)
+      : [];
+    const cleanComment = String(body.comment || '').trim().slice(0, 600);
+    const cleanReviewer = String(body.reviewerName || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const cleanSource = body.source === 'review_page' ? 'review_page' : 'table';
+    const now = new Date().toISOString();
     const rev = {
       id: st.seq.reviewId++,
       table_code: code,
       session_id: table?.active_session_id || null,
-      rating: Number(body.rating) || 5,
-      tags: body.tags || [],
-      comment: body.comment || '',
+      reviewer_name: cleanReviewer,
+      source: cleanSource,
+      rating: numericRating,
+      tags: cleanTags,
+      comment: cleanComment,
       clicked_google: body.clickedGoogle ? 1 : 0,
-      created_at: new Date().toISOString(),
+      created_at: now,
     };
     st.reviews.unshift(rev);
+    if (numericRating <= 3) {
+      const who = cleanReviewer ? `${cleanReviewer} (${code})` : code;
+      st.whatsapp_logs.unshift({
+        id: st.seq.waId++,
+        event_type: 'review_alert',
+        title: `Guest feedback alert · ${numericRating}★ (${who})`,
+        subtitle: cleanTags.join(', ') || 'Needs attention',
+        amount_text: `${numericRating}★`,
+        message_body: `⭐ *Guest Feedback Alert (${numericRating}★)*\nSource: ${who}\nTags: ${cleanTags.join(', ') || 'None'}\nComment: ${cleanComment || 'No comment'}`,
+        delivery_status: 'ready',
+        created_at: now,
+      });
+    }
     saveState(st);
     emitStaticEvent('review_added', rev);
     return rev;

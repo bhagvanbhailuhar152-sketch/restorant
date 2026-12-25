@@ -28,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Build static bundle for GitHub Pages
-        run: npx vite build --base=./ --outDir ../dist
+        run: npx vite build --base=./ --outDir ../dist && node scripts/write-spa-fallbacks.js dist
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
