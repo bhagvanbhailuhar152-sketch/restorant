@@ -88,12 +88,18 @@ async function run() {
     assert.equal((await api('GET', '/api/owner/customers')).status, 401);
     assert.equal((await api('GET', '/api/owner/customers', undefined, kitchenToken)).status, 403);
 
-    const badCheckin = await api('POST', '/api/customers/checkin', {
-      tableCode: 'T08',
-      fullName: 'Karan Shah',
-      phone: '12345',
-    });
-    assert.equal(badCheckin.status, 400);
+    // Reject half name, numbers in name, non-numeric phone, or != 10 digit phone
+    for (const invalidPayload of [
+      { tableCode: 'T08', fullName: 'Karan', phone: '9876543210' },
+      { tableCode: 'T08', fullName: 'Karan123 Shah', phone: '9876543210' },
+      { tableCode: 'T08', fullName: 'Karan@Shah', phone: '9876543210' },
+      { tableCode: 'T08', fullName: 'Karan Shah', phone: '12345' },
+      { tableCode: 'T08', fullName: 'Karan Shah', phone: '+919876543210' },
+      { tableCode: 'T08', fullName: 'Karan Shah', phone: '98765abc10' },
+    ]) {
+      const badCheckin = await api('POST', '/api/customers/checkin', invalidPayload);
+      assert.equal(badCheckin.status, 400);
+    }
 
     const checkinRes = await api('POST', '/api/customers/checkin', {
       tableCode: 'T08',

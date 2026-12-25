@@ -210,14 +210,19 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     e.preventDefault();
     if (checkingIn) return;
     setCheckInError('');
-    const cleanName = guestNameInput.trim();
-    const digits = guestPhoneInput.replace(/[^\d]/g, '');
-    if (cleanName.length < 2) {
-      setCheckInError('Please enter your full name.');
+    const cleanName = guestNameInput.trim().replace(/\s+/g, ' ');
+    const cleanPhone = guestPhoneInput.trim();
+    const nameWords = cleanName ? cleanName.split(' ').filter(Boolean) : [];
+    if (!cleanName || /\d/.test(cleanName) || !/^[\p{L}\s]+$/u.test(cleanName)) {
+      setCheckInError('Full name must contain letters only (no numbers or symbols).');
       return;
     }
-    if (digits.length < 10 || digits.length > 15) {
-      setCheckInError('Please enter a valid 10-digit phone number.');
+    if (nameWords.length < 2) {
+      setCheckInError('Please enter your complete full name (first & last name, not half name).');
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      setCheckInError('Mobile number must be exactly 10 digits (numbers only, no characters).');
       return;
     }
     setCheckingIn(true);
@@ -225,7 +230,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       const res = await apiPost('/api/customers/checkin', {
         tableCode: state.table.code,
         fullName: cleanName,
-        phone: guestPhoneInput.trim(),
+        phone: cleanPhone,
       });
       const profile = {
         customerId: res.customerId,
@@ -525,29 +530,51 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   type="text"
                   required
                   autoComplete="name"
-                  placeholder="Enter your full name"
+                  placeholder="First & last name (e.g. Rahul Patel)"
                   value={guestNameInput}
-                  onChange={(e) => setGuestNameInput(e.target.value)}
+                  onChange={(e) => {
+                    const lettersOnly = e.target.value.replace(/[^\p{L}\s]/gu, '');
+                    setGuestNameInput(lettersOnly);
+                    if (checkInError) setCheckInError('');
+                  }}
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
               </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Enter full name (first + last name), letters only, no numbers
+              </p>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Phone Number <span className="text-red-500">*</span>
-              </label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-700">
+                  Mobile Number <span className="text-red-500">*</span>
+                </label>
+                <span
+                  className={`font-mono text-[11px] font-bold ${
+                    guestPhoneInput.length === 10 ? 'text-emerald-600' : 'text-slate-400'
+                  }`}
+                >
+                  {guestPhoneInput.length}/10 digits
+                </span>
+              </div>
               <div className="relative">
                 <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="tel"
                   required
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="Enter 10-digit mobile number"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  autoComplete="tel-national"
+                  placeholder="10-digit mobile number (numbers only)"
                   value={guestPhoneInput}
-                  onChange={(e) => setGuestPhoneInput(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setGuestPhoneInput(digitsOnly);
+                    if (checkInError) setCheckInError('');
+                  }}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 font-mono text-sm tracking-wider text-slate-900 placeholder-slate-400 placeholder:font-sans placeholder:tracking-normal focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
               </div>
             </div>

@@ -677,11 +677,18 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     const table = st.tables.find((t) => t.code === cleanCode);
     if (!table) throw new Error(`Table ${cleanCode} not found`);
     const cleanName = String(body.fullName || '').trim().replace(/\s+/g, ' ');
-    const cleanPhone = String(body.phone || '').trim().replace(/\s+/g, ' ');
-    const digits = cleanPhone.replace(/[^\d]/g, '');
-    if (cleanName.length < 2) throw new Error('Please enter your full name (at least 2 characters).');
-    if (digits.length < 10 || digits.length > 15) throw new Error('Please enter a valid 10-digit phone number.');
-    const normalized = digits.length > 10 ? digits.slice(-10) : digits;
+    const cleanPhone = String(body.phone || '').trim();
+    const nameWords = cleanName ? cleanName.split(' ').filter(Boolean) : [];
+    if (!cleanName || /\d/.test(cleanName) || !/^[\p{L}\s]+$/u.test(cleanName)) {
+      throw new Error('Full name must contain letters only (no numbers or symbols).');
+    }
+    if (nameWords.length < 2 || cleanName.length > 80) {
+      throw new Error('Please enter your complete full name (first and last name, not half name).');
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      throw new Error('Mobile number must be exactly 10 digits (numbers only, no characters).');
+    }
+    const normalized = cleanPhone;
     const now = new Date().toISOString();
     let cust = st.customers.find((c) => c.session_id === table.active_session_id && c.phone_normalized === normalized);
     if (cust) {

@@ -730,27 +730,31 @@ app.get('/api/tables/:code/state', (req, res) => {
 });
 
 function normalizePhoneDigits(phone) {
-  const digits = String(phone || '').replace(/[^\d]/g, '');
-  if (!digits) return '';
-  return digits.length > 10 ? digits.slice(-10) : digits;
+  return String(phone || '').replace(/[^\d]/g, '').slice(-10);
 }
 
 function upsertCustomerCheckIn({ table, fullName, phone }) {
   const cleanName = String(fullName || '').trim().replace(/\s+/g, ' ');
-  const cleanPhone = String(phone || '').trim().replace(/\s+/g, ' ');
-  const allDigits = cleanPhone.replace(/[^\d]/g, '');
-  if (cleanName.length < 2 || cleanName.length > 80) {
-    const err = new Error('Please enter your full name (at least 2 characters).');
+  const rawPhone = String(phone || '').trim();
+  const nameWords = cleanName ? cleanName.split(' ').filter(Boolean) : [];
+  if (!cleanName || /\d/.test(cleanName) || !/^[\p{L}\s]+$/u.test(cleanName)) {
+    const err = new Error('Full name must contain letters only (no numbers or symbols).');
     err.status = 400;
     throw err;
   }
-  if (allDigits.length < 10 || allDigits.length > 15) {
-    const err = new Error('Please enter a valid 10-digit phone number.');
+  if (nameWords.length < 2 || cleanName.length > 80) {
+    const err = new Error('Please enter your complete full name (first and last name, not half name).');
+    err.status = 400;
+    throw err;
+  }
+  if (!/^\d{10}$/.test(rawPhone)) {
+    const err = new Error('Mobile number must be exactly 10 digits (numbers only, no characters).');
     err.status = 400;
     throw err;
   }
 
-  const normalized = normalizePhoneDigits(allDigits);
+  const cleanPhone = rawPhone;
+  const normalized = cleanPhone;
   const now = new Date().toISOString();
   const existing = db
     .prepare('SELECT * FROM customers WHERE session_id = ? AND phone_normalized = ? LIMIT 1')
