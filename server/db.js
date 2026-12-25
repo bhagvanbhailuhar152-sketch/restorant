@@ -166,8 +166,8 @@ function seedIfEmpty() {
     low_stock_threshold: '5',
     geofence_enabled: '1',
     geofence_radius_m: '400',
-    restaurant_lat: '',
-    restaurant_lng: '',
+    restaurant_lat: '23.083374',
+    restaurant_lng: '72.657089',
     owner_pin: '1234',
     kitchen_pin: '0000',
     _auth_secret: crypto.randomBytes(32).toString('hex'),
@@ -191,6 +191,14 @@ function seedIfEmpty() {
   const curWa = db.prepare("SELECT value FROM settings WHERE key = 'owner_whatsapp'").get();
   if (curWa && curWa.value === '+919876543210') {
     upsertSetting('owner_whatsapp', defaults.owner_whatsapp);
+  }
+  const curLat = db.prepare("SELECT value FROM settings WHERE key = 'restaurant_lat'").get();
+  const curLng = db.prepare("SELECT value FROM settings WHERE key = 'restaurant_lng'").get();
+  if (!curLat?.value || !curLng?.value) {
+    upsertSetting('restaurant_lat', defaults.restaurant_lat);
+    upsertSetting('restaurant_lng', defaults.restaurant_lng);
+    upsertSetting('geofence_enabled', '1');
+    upsertSetting('geofence_radius_m', '400');
   }
 
   const tableCount = db.prepare('SELECT COUNT(*) AS c FROM dining_tables').get().c;

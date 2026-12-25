@@ -74,11 +74,16 @@ async function run() {
     assert.ok(qrRes.data.dataUrl.startsWith('data:image/png;base64,'));
     assert.ok(qrRes.data.url.endsWith('/table/T08'));
 
-    // 2. Check customer table state does NOT leak PINs
+    // 2. Check customer table state does NOT leak PINs & has Mayur Restaurant 400m geofence active
     const t8State = await api('GET', '/api/tables/T08/state');
     assert.equal(t8State.status, 200);
     assert.equal(t8State.data.settings.owner_pin, undefined);
     assert.equal(t8State.data.settings.kitchen_pin, undefined);
+    assert.equal(t8State.data.settings.restaurant_lat, '23.083374');
+    assert.equal(t8State.data.settings.restaurant_lng, '72.657089');
+    assert.equal(t8State.data.settings.geofence_radius_m, '400');
+    assert.equal(t8State.data.settings.geofence_enabled, '1');
+    const MAYUR_LOC = { lat: 23.083374, lng: 72.657089 };
     assert.ok(t8State.data.menu.length >= 10);
     const burger = t8State.data.menu.find((m) => m.name === 'Beef Burger');
     const lemonade = t8State.data.menu.find((m) => m.name === 'Mint Lemonade');
@@ -116,10 +121,11 @@ async function run() {
     assert.equal(JSON.stringify(t8AfterCheckin.data).includes('9876543210'), false);
     assert.equal(JSON.stringify(t8AfterCheckin.data).includes('Karan Shah'), false);
 
-    // 3. Place direct order on T08 linked to customerId (no staff auth required for customer)
+    // 3. Place direct order on T08 linked to customerId (within Mayur Restaurant 400m range)
     const orderRes = await api('POST', '/api/orders', {
       tableCode: 'T08',
       customerId,
+      customerLocation: MAYUR_LOC,
       notes: 'Less ice please',
       items: [
         { menuItemId: burger.id, quantity: 2 },
@@ -187,6 +193,7 @@ async function run() {
     const bill2Order = await api('POST', '/api/orders', {
       tableCode: 'T08',
       customerId,
+      customerLocation: MAYUR_LOC,
       items: [{ menuItemId: lemonade.id, quantity: 1 }],
     });
     assert.equal(bill2Order.status, 201);
@@ -205,6 +212,7 @@ async function run() {
     const bill3Order = await api('POST', '/api/orders', {
       tableCode: 'T08',
       customerId,
+      customerLocation: MAYUR_LOC,
       items: [{ menuItemId: lemonade.id, quantity: 2 }],
     });
     assert.equal(bill3Order.status, 201);
@@ -227,6 +235,7 @@ async function run() {
     assert.equal(toggleOff.data.in_stock, 0);
     const blockedOrder = await api('POST', '/api/orders', {
       tableCode: 'T08',
+      customerLocation: MAYUR_LOC,
       items: [{ menuItemId: burger.id, quantity: 1 }],
     });
     assert.equal(blockedOrder.status, 400);
@@ -319,20 +328,7 @@ async function run() {
     assert.equal(ovAfterRev.status, 200);
     assert.ok(ovAfterRev.data.whatsappLogs.some((l) => l.event_type === 'review_alert'));
 
-    // 10. 400m Geofencing verification
-    const setGeo = await api(
-      'PATCH',
-      '/api/settings',
-      {
-        geofence_enabled: '1',
-        geofence_radius_m: '400',
-        restaurant_lat: '23.0225',
-        restaurant_lng: '72.5714',
-      },
-      ownerToken
-    );
-    assert.equal(setGeo.status, 200);
-
+    // 10. 400m Geofencing verification around Mayur Restaurant & Banquet (23.083374, 72.657089)
     // Missing location blocked (403)
     const noLocOrder = await api('POST', '/api/orders', {
       tableCode: 'T08',
@@ -341,20 +337,20 @@ async function run() {
     assert.equal(noLocOrder.status, 403);
     assert.equal(noLocOrder.data.code, 'LOCATION_REQUIRED');
 
-    // Outside 400m (~834m away) blocked (403)
+    // Outside 400m (~3.55km away at Bing start point) blocked (403)
     const farOrder = await api('POST', '/api/orders', {
       tableCode: 'T08',
-      customerLocation: { lat: 23.0300, lng: 72.5714 },
+      customerLocation: { lat: 23.053545, lng: 72.669693 },
       items: [{ menuItemId: burger.id, quantity: 1 }],
     });
     assert.equal(farOrder.status, 403);
     assert.equal(farOrder.data.code, 'OUT_OF_RANGE');
     assert.ok(farOrder.data.distanceMeters > 400);
 
-    // Inside 400m (~111m away) allowed (201)
+    // Inside 400m (~125m away) allowed (201)
     const nearOrder = await api('POST', '/api/orders', {
       tableCode: 'T08',
-      customerLocation: { lat: 23.0235, lng: 72.5714 },
+      customerLocation: { lat: 23.0845, lng: 72.6571 },
       items: [{ menuItemId: burger.id, quantity: 1 }],
     });
     assert.equal(nearOrder.status, 201);

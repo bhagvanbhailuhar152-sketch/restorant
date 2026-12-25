@@ -178,8 +178,8 @@ function createInitialState() {
       low_stock_threshold: '5',
       geofence_enabled: '1',
       geofence_radius_m: '400',
-      restaurant_lat: '',
-      restaurant_lng: '',
+      restaurant_lat: '23.083374',
+      restaurant_lng: '72.657089',
       owner_pin: '1234',
       kitchen_pin: '0000',
     },
@@ -240,6 +240,14 @@ function loadState() {
       }
       if (parsed?.settings?.owner_whatsapp === '+919876543210') {
         parsed.settings.owner_whatsapp = '+918160987756';
+        changed = true;
+      }
+      if (!parsed?.settings?.restaurant_lat || !parsed?.settings?.restaurant_lng) {
+        parsed.settings = parsed.settings || {};
+        parsed.settings.restaurant_lat = '23.083374';
+        parsed.settings.restaurant_lng = '72.657089';
+        parsed.settings.geofence_enabled = '1';
+        parsed.settings.geofence_radius_m = '400';
         changed = true;
       }
       if (!Array.isArray(parsed.customers)) {
