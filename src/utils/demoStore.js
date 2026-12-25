@@ -491,9 +491,15 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         .filter((o) => o.table_code === t.code && o.session_id === t.active_session_id && o.status !== 'cancelled')
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
       const pendingCalls = st.waiter_calls.filter((c) => c.table_code === t.code && c.status === 'pending').length;
-      const unpaidTotal = orders.filter((o) => o.payment_status !== 'paid').reduce((s, o) => s + o.total_amount, 0);
+      const pendingApproval = st.orders
+        .filter((o) => o.table_code === t.code && o.status !== 'cancelled' && (o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash'))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const pendingTotal = pendingApproval.reduce((s, o) => s + o.total_amount, 0);
+      const sessionUnpaid = orders.filter((o) => o.payment_status !== 'paid').reduce((s, o) => s + o.total_amount, 0);
+      const unpaidTotal = pendingApproval.length > 0 ? pendingTotal : sessionUnpaid;
       const totalSessionBill = orders.reduce((s, o) => s + o.total_amount, 0);
       const latest = orders[0] || null;
+      const hasPendingPay = pendingApproval.length > 0;
       return {
         ...pub,
         active_session_id: t.active_session_id,
@@ -501,10 +507,10 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         activeOrdersCount: orders.filter((o) => o.status !== 'served').length,
         latestStatus: latest ? latest.status : 'idle',
         latestOrderNumber: latest ? latest.order_number : null,
-        paymentStatus: latest ? latest.payment_status : 'unpaid',
-        paymentMethod: latest ? latest.payment_method : null,
+        paymentStatus: hasPendingPay ? pendingApproval[0].payment_status : latest ? latest.payment_status : 'unpaid',
+        paymentMethod: hasPendingPay ? pendingApproval[0].payment_method : latest ? latest.payment_method : null,
         allPaid: orders.length > 0 && orders.every((o) => o.payment_status === 'paid'),
-        hasPendingPay: orders.some((o) => o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash'),
+        hasPendingPay,
         unpaidTotal,
         totalSessionBill,
         pendingWaiterCalls: pendingCalls,
@@ -648,12 +654,26 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     if (action === 'confirm-payment' && method === 'POST') {
       assertRole('owner', headers, st);
       const now = new Date().toISOString();
-      st.orders.forEach((o) => {
-        if (o.table_code === code && o.session_id === table.active_session_id && o.payment_status !== 'paid') {
-          o.payment_method = o.payment_method || 'cash';
-          o.payment_status = 'paid';
-          o.paid_at = now;
-        }
+      const pendingApproval = st.orders.filter(
+        (o) =>
+          o.table_code === code &&
+          o.status !== 'cancelled' &&
+          (o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash')
+      );
+      const targets =
+        pendingApproval.length > 0
+          ? pendingApproval
+          : st.orders.filter(
+              (o) =>
+                o.table_code === code &&
+                o.session_id === table.active_session_id &&
+                o.status !== 'cancelled' &&
+                o.payment_status !== 'paid'
+            );
+      targets.forEach((o) => {
+        o.payment_method = o.payment_method || 'cash';
+        o.payment_status = 'paid';
+        o.paid_at = now;
       });
       saveState(st);
       emitStaticEvent('payment_updated', { tableCode: code, status: 'paid' });
@@ -796,6 +816,17 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     const taxAmount = Math.round((subtotal * taxRate) / 100);
     const totalAmount = subtotal + taxAmount;
     const now = new Date().toISOString();
+    const existingBillOrders = st.orders.filter(
+      (o) => o.table_code === cleanCode && o.session_id === table.active_session_id && o.status !== 'cancelled'
+    );
+    const prevSettled =
+      existingBillOrders.length > 0 &&
+      existingBillOrders.every((o) =>
+        ['paid', 'pending_verification', 'requested_cash'].includes(o.payment_status)
+      );
+    if (prevSettled) {
+      table.active_session_id = randId();
+    }
     let resolvedCustomerId = body.customerId ? Number(body.customerId) : null;
     if (!resolvedCustomerId) {
       const matchCust = st.customers.find((c) => c.table_code === cleanCode && c.session_id === table.active_session_id);

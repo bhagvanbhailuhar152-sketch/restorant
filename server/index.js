@@ -524,13 +524,18 @@ app.get('/api/tables', (req, res) => {
     const pendingCalls = db
       .prepare("SELECT COUNT(*) AS c FROM waiter_calls WHERE table_code = ? AND status = 'pending'")
       .get(t.code).c;
-    const unpaidTotal = orders
+    const pendingApprovalOrders = db
+      .prepare(
+        "SELECT * FROM orders WHERE table_code = ? AND status != 'cancelled' AND payment_status IN ('pending_verification', 'requested_cash') ORDER BY created_at DESC"
+      )
+      .all(t.code);
+    const pendingApprovalTotal = pendingApprovalOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const sessionUnpaidTotal = orders
       .filter((o) => o.payment_status !== 'paid')
       .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const unpaidTotal = pendingApprovalOrders.length > 0 ? pendingApprovalTotal : sessionUnpaidTotal;
     const totalSessionBill = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-    const hasPendingPay = orders.some(
-      (o) => o.payment_status === 'pending_verification' || o.payment_status === 'requested_cash'
-    );
+    const hasPendingPay = pendingApprovalOrders.length > 0;
     const activeOrdersCount = orders.filter((o) => o.status !== 'served').length;
     const latestOrder = orders[0] || null;
     const allPaid = orders.length > 0 && orders.every((o) => o.payment_status === 'paid');
@@ -542,8 +547,16 @@ app.get('/api/tables', (req, res) => {
       activeOrdersCount,
       latestStatus: latestOrder ? latestOrder.status : 'idle',
       latestOrderNumber: latestOrder ? latestOrder.order_number : null,
-      paymentStatus: latestOrder ? latestOrder.payment_status : 'unpaid',
-      paymentMethod: latestOrder ? latestOrder.payment_method : null,
+      paymentStatus: hasPendingPay
+        ? pendingApprovalOrders[0].payment_status
+        : latestOrder
+        ? latestOrder.payment_status
+        : 'unpaid',
+      paymentMethod: hasPendingPay
+        ? pendingApprovalOrders[0].payment_method
+        : latestOrder
+        ? latestOrder.payment_method
+        : null,
       allPaid,
       hasPendingPay,
       unpaidTotal,
@@ -885,6 +898,21 @@ app.post('/api/orders', async (req, res) => {
   const orderNumber = maxOrderNum + 1;
   const now = new Date().toISOString();
 
+  // If the current table bill is already paid or checkout-submitted, start a brand-new bill session
+  const existingBillOrders = db
+    .prepare("SELECT payment_status FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled'")
+    .all(table.code, table.active_session_id);
+  const previousBillSettled =
+    existingBillOrders.length > 0 &&
+    existingBillOrders.every((o) =>
+      ['paid', 'pending_verification', 'requested_cash'].includes(o.payment_status)
+    );
+  if (previousBillSettled) {
+    const nextSession = newSessionId();
+    db.prepare('UPDATE dining_tables SET active_session_id = ? WHERE code = ?').run(nextSession, table.code);
+    table.active_session_id = nextSession;
+  }
+
   let resolvedCustomerId = null;
   if (customerId) {
     const cust = db.prepare('SELECT id FROM customers WHERE id = ?').get(Number(customerId));
@@ -1102,14 +1130,27 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
   if (!table) return res.status(404).json({ error: 'Table not found.' });
 
   const now = new Date().toISOString();
-  const unpaid = db
-    .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
-    .all(code, table.active_session_id);
-  const totalPaid = unpaid.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const pendingApproval = db
+    .prepare(
+      "SELECT * FROM orders WHERE table_code = ? AND status != 'cancelled' AND payment_status IN ('pending_verification', 'requested_cash')"
+    )
+    .all(code);
 
-  db.prepare(
-    "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled'"
-  ).run(method || null, now, code, table.active_session_id);
+  let totalPaid = 0;
+  if (pendingApproval.length > 0) {
+    totalPaid = pendingApproval.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    db.prepare(
+      "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND status != 'cancelled' AND payment_status IN ('pending_verification', 'requested_cash')"
+    ).run(method || null, now, code);
+  } else {
+    const unpaid = db
+      .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
+      .all(code, table.active_session_id);
+    totalPaid = unpaid.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    db.prepare(
+      "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'"
+    ).run(method || null, now, code, table.active_session_id);
+  }
 
   db.prepare("UPDATE waiter_calls SET status = 'attended', attended_at = ? WHERE table_code = ? AND status = 'pending'")
     .run(now, code);

@@ -378,8 +378,24 @@ export default function CustomerTablePage({ tableCode, navigate }) {
         })),
       };
       const created = await apiPost('/api/orders', payload);
+      if (created.session_id && created.session_id !== activeSessionId && checkedInSession) {
+        const nextSessionKey = `gusto_guest_${String(tableCode || '').toUpperCase()}_${created.session_id}`;
+        const migratedProfile = {
+          customerId: created.customer_id || checkedInSession.customerId,
+          fullName: checkedInSession.fullName,
+          sessionId: created.session_id,
+        };
+        try {
+          localStorage.setItem(nextSessionKey, JSON.stringify(migratedProfile));
+        } catch {
+          // ignore
+        }
+        setCheckedInSession(migratedProfile);
+      }
       setCart({});
       setOrderNotes('');
+      setSelectedPayMethod(null);
+      setPaymentRef('');
       setShowOrderConfirm(false);
       await fetchState();
       setActiveTab('track');
@@ -1329,7 +1345,23 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               </div>
 
               {/* Payment Mode Buttons: Online / Cash / Counter */}
-              {!bill.allPaid && (
+              {bill.allPaid ? (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
+                  <div className="text-xs font-extrabold text-emerald-800">
+                    This bill is paid!
+                  </div>
+                  <p className="mt-1 text-[11px] text-emerald-700">
+                    Ordering anything else will automatically create a separate new bill.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('menu')}
+                    className="mt-2.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700"
+                  >
+                    Order More (Start New Bill)
+                  </button>
+                </div>
+              ) : (
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2">
                     <button

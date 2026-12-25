@@ -183,6 +183,45 @@ async function run() {
     const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
     assert.equal(confirmPay.status, 200);
 
+    // 6b. Placing a new order on T08 AFTER Bill #1 is paid must start a separate Bill #2
+    const bill2Order = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerId,
+      items: [{ menuItemId: lemonade.id, quantity: 1 }],
+    });
+    assert.equal(bill2Order.status, 201);
+    assert.notEqual(bill2Order.data.session_id, orderRes.data.session_id);
+
+    const bill2State = await api('GET', '/api/tables/T08/state');
+    assert.equal(bill2State.data.bill.hasOrders, true);
+    assert.equal(bill2State.data.bill.allPaid, false);
+    assert.equal(bill2State.data.bill.paymentStatus, 'unpaid');
+    assert.deepEqual(bill2State.data.bill.orderNumbers, [`#${bill2Order.data.order_number}`]);
+    assert.equal(bill2State.data.bill.totalAmount, bill2Order.data.total_amount);
+
+    // Even if Bill #2 is marked pending_verification (Online pay submitted), Bill #3 starts separately without losing Owner's pending alert
+    const payBill2 = await api('POST', '/api/tables/T08/pay', { method: 'online', ref: '7711' });
+    assert.equal(payBill2.status, 200);
+    const bill3Order = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerId,
+      items: [{ menuItemId: lemonade.id, quantity: 2 }],
+    });
+    assert.equal(bill3Order.status, 201);
+    assert.notEqual(bill3Order.data.session_id, bill2Order.data.session_id);
+    const bill3State = await api('GET', '/api/tables/T08/state');
+    assert.equal(bill3State.data.bill.totalAmount, bill3Order.data.total_amount);
+    assert.deepEqual(bill3State.data.bill.orderNumbers, [`#${bill3Order.data.order_number}`]);
+    const ownerTablesBeforeConfirm = await api('GET', '/api/tables', undefined, ownerToken);
+    const t8OwnerRow = ownerTablesBeforeConfirm.data.find((t) => t.code === 'T08');
+    assert.equal(t8OwnerRow.hasPendingPay, true);
+    assert.equal(t8OwnerRow.unpaidTotal, bill2Order.data.total_amount);
+    // Owner confirming pending Bill #2 must NOT mark unpaid Bill #3 as paid
+    assert.equal((await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken)).status, 200);
+    const bill3AfterConfirm = await api('GET', '/api/tables/T08/state');
+    assert.equal(bill3AfterConfirm.data.bill.paymentStatus, 'unpaid');
+    assert.equal((await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken)).status, 200);
+
     // 7. Stock control toggle (ownerToken)
     const toggleOff = await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 0 }, ownerToken);
     assert.equal(toggleOff.data.in_stock, 0);
