@@ -169,7 +169,7 @@ function createInitialState() {
       staff_on_shift: '12',
       wifi_ssid: 'Guest_Dining',
       wifi_password: 'welcome2table',
-      owner_whatsapp: '+919876543210',
+      owner_whatsapp: '+918160987756',
       owner_upi_id: 'gustobistro@okaxis',
       owner_upi_name: 'Gusto Fine Dining & Bistro',
       owner_qr_image: '',
@@ -236,6 +236,10 @@ function loadState() {
         parsed.settings.tagline = 'Est. 2026 · Scan · Order · Enjoy';
         parsed.settings.owner_upi_name = 'Gusto Fine Dining & Bistro';
         parsed.settings.owner_upi_id = 'gustobistro@okaxis';
+        changed = true;
+      }
+      if (parsed?.settings?.owner_whatsapp === '+919876543210') {
+        parsed.settings.owner_whatsapp = '+918160987756';
         changed = true;
       }
       if (!Array.isArray(parsed.customers)) {

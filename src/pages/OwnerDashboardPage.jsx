@@ -527,6 +527,38 @@ export default function OwnerDashboardPage({ navigate }) {
             </div>
           </div>
 
+          {/* Customer Details Quick Access Card */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 shadow-sm sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+                <Users className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-extrabold text-slate-900">Customer Details</span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-blue-700 ring-1 ring-blue-200">
+                    {customers.length} {customers.length === 1 ? 'guest' : 'guests'}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-slate-600">
+                  {customers.length > 0
+                    ? `Latest: ${customers
+                        .slice(0, 2)
+                        .map((c) => `${c.full_name} (${c.phone} · ${c.table_code})`)
+                        .join(' | ')}`
+                    : 'Names & phone numbers entered by guests on QR scan appear here (Owner only).'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('customers')}
+              className="w-full shrink-0 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700 sm:w-auto"
+            >
+              View Customer Details →
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
             {/* WhatsApp Alerts & Daily Sales Report */}
             <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:rounded-3xl sm:p-5">
@@ -1619,7 +1651,7 @@ export default function OwnerDashboardPage({ navigate }) {
             </div>
 
             <Field
-              label="Owner WhatsApp Number (with country code, e.g. +919876543210)"
+              label="Owner WhatsApp Number (with country code, e.g. +918160987756)"
               value={settingsForm.owner_whatsapp || ''}
               onChange={(v) => setSettingsForm((s) => ({ ...s, owner_whatsapp: v }))}
             />

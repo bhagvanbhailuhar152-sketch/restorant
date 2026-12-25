@@ -150,7 +150,7 @@ function seedIfEmpty() {
     staff_on_shift: '12',
     wifi_ssid: 'Guest_Dining',
     wifi_password: 'welcome2table',
-    owner_whatsapp: '+919876543210',
+    owner_whatsapp: '+918160987756',
     owner_upi_id: 'gustobistro@okaxis',
     owner_upi_name: 'Gusto Fine Dining & Bistro',
     owner_qr_image: '',
@@ -180,6 +180,10 @@ function seedIfEmpty() {
     upsertSetting('tagline', defaults.tagline);
     upsertSetting('owner_upi_name', defaults.owner_upi_name);
     upsertSetting('owner_upi_id', defaults.owner_upi_id);
+  }
+  const curWa = db.prepare("SELECT value FROM settings WHERE key = 'owner_whatsapp'").get();
+  if (curWa && curWa.value === '+919876543210') {
+    upsertSetting('owner_whatsapp', defaults.owner_whatsapp);
   }
 
   const tableCount = db.prepare('SELECT COUNT(*) AS c FROM dining_tables').get().c;

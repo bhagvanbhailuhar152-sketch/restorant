@@ -191,7 +191,8 @@ async function run() {
     const ov = await api('GET', '/api/owner/overview', undefined, ownerToken);
     assert.equal(ov.status, 200);
     assert.ok(ov.data.kpis.ordersToday >= 1);
-    assert.ok(ov.data.sales.whatsappUrl.includes('wa.me/'));
+    assert.equal(ov.data.settings.owner_whatsapp, '+918160987756');
+    assert.ok(ov.data.sales.whatsappUrl.includes('wa.me/918160987756'));
 
     const waReport = await api('POST', '/api/owner/send-daily-report', {}, ownerToken);
     assert.equal(waReport.status, 200);
