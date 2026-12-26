@@ -18,6 +18,18 @@ const docsHtml = fs.readFileSync(docsHtmlPath, 'utf8');
 const rootHtml = docsHtml.replace(/(\.\/assets\/)/g, './docs/assets/');
 fs.writeFileSync(path.join(rootDir, 'index.html'), rootHtml, 'utf8');
 
+// Copy PWA assets (manifest, service worker, icons, logo) to root for root GitHub Pages compatibility
+for (const file of ['manifest.webmanifest', 'sw.js', 'logo.jpg']) {
+  const srcFile = path.join(docsDir, file);
+  if (fs.existsSync(srcFile)) {
+    fs.copyFileSync(srcFile, path.join(rootDir, file));
+  }
+}
+const docsIconsDir = path.join(docsDir, 'icons');
+if (fs.existsSync(docsIconsDir)) {
+  fs.cpSync(docsIconsDir, path.join(rootDir, 'icons'), { recursive: true, force: true });
+}
+
 // Ensure /review, /review.html, and deep links like /review/T05 work permanently on GitHub Pages
 writeSpaFallbacks(docsDir);
 writeSpaFallbacks(rootDir);

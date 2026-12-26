@@ -1,0 +1,74 @@
+{
+  "id": "./",
+  "name": "Gusto Fine Dining & Bistro · Smart QR",
+  "short_name": "Gusto QR",
+  "description": "Smart QR restaurant menu, direct camera table scanner, live kitchen tracking, and contactless UPI or cash billing.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F8FAFC",
+  "theme_color": "#2563EB",
+  "categories": ["food", "restaurant", "business"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Direct Scan QR",
+      "short_name": "Scan QR",
+      "description": "Open camera scanner to open table menu immediately",
+      "url": "./?scan=1",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Owner Dashboard",
+      "short_name": "Owner",
+      "description": "Manage live menu, stock, customer details & sales invoices",
+      "url": "./owner",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Kitchen Display",
+      "short_name": "Kitchen",
+      "description": "Live kitchen order queue (New, Cooking, Ready)",
+      "url": "./kitchen",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

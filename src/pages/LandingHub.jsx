@@ -6,14 +6,17 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Download,
   Flame,
   LayoutDashboard,
   Lock,
   QrCode,
+  Smartphone,
   Star,
   UtensilsCrossed,
 } from 'lucide-react';
 import { apiGet, buildTableQrUrl, formatMoney, useLiveStream } from '../utils/api';
+import { getPwaState, promptPwaInstall, subscribePwaState } from '../utils/pwa';
 import QrImage from '../components/QrImage';
 import QrScannerModal from '../components/QrScannerModal';
 import gustoLogo from '../assets/gusto-logo.jpg';
@@ -29,6 +32,10 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
   });
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
+  const [pwaState, setPwaState] = useState(getPwaState);
+  const [iosInstallOpen, setIosInstallOpen] = useState(false);
+
+  useEffect(() => subscribePwaState(setPwaState), []);
 
   const load = useCallback(async () => {
     try {
@@ -120,6 +127,11 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                       Static Browser Mode
                     </span>
                   )}
+                  {pwaState.isInstalled && (
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-[11px] font-bold text-emerald-700">
+                      Installed App
+                    </span>
+                  )}
                 </div>
                 <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">
                   Smart QR{' '}
@@ -149,6 +161,24 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
               >
                 <Star className="h-4 w-4 fill-amber-400 text-amber-500" /> Leave Google Review
               </button>
+              {pwaState.canInstall && (
+                <button
+                  type="button"
+                  onClick={() => promptPwaInstall()}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-5 py-3 text-xs font-extrabold text-emerald-800 shadow-xs hover:bg-emerald-100 sm:w-auto"
+                >
+                  <Download className="h-4 w-4 text-emerald-600" /> Install App
+                </button>
+              )}
+              {!pwaState.canInstall && pwaState.isIosInstallHint && (
+                <button
+                  type="button"
+                  onClick={() => setIosInstallOpen((v) => !v)}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-5 py-3 text-xs font-extrabold text-slate-700 hover:bg-slate-100 sm:w-auto"
+                >
+                  <Smartphone className="h-4 w-4 text-blue-600" /> Install App
+                </button>
+              )}
 
               {isStaffLoggedIn && (
                 <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
@@ -169,6 +199,12 @@ export default function LandingHub({ navigate, runtimeMode, staffSession }) {
                 </div>
               )}
             </div>
+            {iosInstallOpen && (
+              <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs text-slate-700">
+                Tap Safari&apos;s <span className="font-bold text-blue-700">Share</span> button and choose{' '}
+                <span className="font-bold text-blue-700">Add to Home Screen</span> to install Gusto QR as an app.
+              </div>
+            )}
           </div>
 
           <div className="grid w-full max-w-md grid-cols-2 gap-2.5 sm:gap-3">
