@@ -186,6 +186,13 @@ async function run() {
     assert.equal(payOnline.status, 200);
     assert.equal(payOnline.data.status, 'pending_verification');
 
+    // Immediately scanning the QR right after customer pays must start fresh (empty orders & new active_session_id)
+    const freshScanAfterPay = await api('GET', '/api/tables/T08/state');
+    assert.notEqual(freshScanAfterPay.data.table.active_session_id, orderRes.data.session_id);
+    assert.equal(freshScanAfterPay.data.orders.length, 0);
+    assert.equal(freshScanAfterPay.data.bill.hasOrders, false);
+
+    // Owner still sees pending bill confirmation & can confirm it paid
     const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
     assert.equal(confirmPay.status, 200);
 

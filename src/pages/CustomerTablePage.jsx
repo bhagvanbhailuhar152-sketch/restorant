@@ -87,6 +87,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const [upiCopied, setUpiCopied] = useState(false);
   const [paymentRef, setPaymentRef] = useState('');
   const [submittingPayment, setSubmittingPayment] = useState(false);
+  const [settledReceipt, setSettledReceipt] = useState(null);
 
   // Review state
   const [rating, setRating] = useState(5);
@@ -144,11 +145,19 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   }, [tableCode]);
 
   useEffect(() => {
+    setSettledReceipt(null);
+    setGuestNameInput('');
+    setGuestPhoneInput('');
+    setCheckInError('');
+    setActiveTab('menu');
     setLoading(true);
     fetchState();
   }, [fetchState]);
 
   useLiveStream((event, payload) => {
+    if (event === 'payment_updated' && payload?.status === 'paid' && String(payload?.tableCode || '').toUpperCase() === tableCode.toUpperCase()) {
+      setSettledReceipt((prev) => (prev ? { ...prev, paymentStatus: 'paid', allPaid: true } : prev));
+    }
     if (event === 'order_updated' && payload?.table_code === tableCode.toUpperCase()) {
       if (payload.status === 'ready') {
         playChime('ready');
@@ -433,18 +442,35 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   const handlePay = async (method, ref = '') => {
     if (submittingPayment) return;
     setSubmittingPayment(true);
+    const snapshot = {
+      orderNumbers: bill.orderNumbers || [],
+      items: bill.items || [],
+      subtotal: bill.subtotal || 0,
+      taxRate: bill.taxRate || Number(settings.tax_rate || 5),
+      taxAmount: bill.taxAmount || 0,
+      totalAmount: bill.totalAmount || 0,
+      paymentMethod: method,
+      paymentStatus: method === 'online' ? 'pending_verification' : 'requested_cash',
+      allPaid: false,
+      paymentRef: ref,
+      reviewed: state.reviewed,
+      reviewRating: state.review?.rating || rating,
+    };
     try {
       await apiPost(`/api/tables/${encodeURIComponent(state.table.code)}/pay`, {
         method,
         ref,
       });
+      setSettledReceipt(snapshot);
+      setSelectedPayMethod(null);
+      setPaymentRef('');
       await fetchState();
       if (method === 'online') {
-        showToast('Online payment submitted! Owner notified to verify.');
+        showToast('Online payment submitted! Re-scan QR anytime for a fresh order.');
       } else if (method === 'cash') {
-        showToast('Waiter notified to collect cash at your table.');
+        showToast('Cash payment requested! Waiter notified for your table.');
       } else {
-        showToast('Counter payment selected. Please pay at reception.');
+        showToast('Counter payment selected! Please pay at reception.');
       }
     } catch (e) {
       showToast(e.message || 'Payment update failed');
@@ -480,6 +506,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
         source: 'table',
         clickedGoogle: openGoogle,
       });
+      setSettledReceipt((prev) => (prev ? { ...prev, reviewed: true, reviewRating: rating } : prev));
       await fetchState();
       showToast(
         openGoogle && !googleWin
@@ -530,7 +557,9 @@ export default function CustomerTablePage({ tableCode, navigate }) {
   }
 
   // Ask customer for basic information (Full Name & Phone Number) right after scanning QR
-  const needsGuestCheckIn = !checkedInSession || checkedInSession.sessionId !== activeSessionId;
+  const needsGuestCheckIn = !settledReceipt && (!checkedInSession || checkedInSession.sessionId !== activeSessionId);
+  const displayBill = bill.hasOrders ? bill : settledReceipt || bill;
+  const hasReceiptToShow = Boolean(bill.hasOrders || settledReceipt);
   if (needsGuestCheckIn) {
     return (
       <div className="mx-auto flex min-h-[82vh] max-w-md items-center justify-center px-4 py-8">
@@ -1248,7 +1277,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       {/* ================= TAB 4: BILL & PAY + REVIEW ================= */}
       {activeTab === 'bill' && (
         <div className="mt-4 space-y-5">
-          {!bill.hasOrders ? (
+          {!hasReceiptToShow ? (
             <div className="rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-sm">
               <Receipt className="mx-auto h-10 w-10 text-blue-600" />
               <h3 className="mt-3 text-base font-bold text-slate-900">Your bill is empty</h3>
@@ -1280,14 +1309,14 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       YOUR BILL
                     </h2>
                     <p className="text-xs font-semibold text-slate-500">
-                      {state.table.label} · {bill.orderNumbers.join(', ')}
+                      {state.table.label} · {(displayBill.orderNumbers || []).join(', ')}
                     </p>
                   </div>
 
                   <div className="my-4 border-t-2 border-dashed border-slate-200" />
 
                   <div className="space-y-2.5 text-sm">
-                    {bill.items.map((it, idx) => (
+                    {(displayBill.items || []).map((it, idx) => (
                       <div key={idx} className="flex items-center justify-between gap-2">
                         <span className="font-medium text-slate-800">
                           <span className="font-bold text-blue-600">{it.quantity}×</span> {it.item_name}
@@ -1305,13 +1334,13 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                     <div className="flex justify-between">
                       <span>Subtotal</span>
                       <span className="font-mono font-semibold text-slate-900">
-                        {Math.round(bill.subtotal).toLocaleString('en-IN')}
+                        {Math.round(displayBill.subtotal).toLocaleString('en-IN')}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Tax ({bill.taxRate}%)</span>
+                      <span>Tax ({displayBill.taxRate}%)</span>
                       <span className="font-mono font-semibold text-slate-900">
-                        {Math.round(bill.taxAmount).toLocaleString('en-IN')}
+                        {Math.round(displayBill.taxAmount).toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
@@ -1321,22 +1350,22 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                       TOTAL
                     </span>
                     <span className="text-xl font-extrabold text-blue-700">
-                      {formatMoney(bill.totalAmount, currency)}
+                      {formatMoney(displayBill.totalAmount, currency)}
                     </span>
                   </div>
 
                   {/* Payment Status Badge on Receipt */}
-                  {bill.paymentStatus !== 'unpaid' && (
+                  {displayBill.paymentStatus !== 'unpaid' && (
                     <div
                       className={`mt-4 rounded-xl px-3 py-2 text-center text-xs font-extrabold ${
-                        bill.allPaid
+                        displayBill.allPaid
                           ? 'bg-emerald-50 text-emerald-700'
                           : 'bg-blue-50 text-blue-700'
                       }`}
                     >
-                      {bill.allPaid
-                        ? `PAID IN FULL (${String(bill.paymentMethod || 'PAID').toUpperCase()}) ✓`
-                        : bill.paymentStatus === 'pending_verification'
+                      {displayBill.allPaid
+                        ? `PAID IN FULL (${String(displayBill.paymentMethod || 'PAID').toUpperCase()}) ✓`
+                        : displayBill.paymentStatus === 'pending_verification'
                         ? 'ONLINE PAYMENT SUBMITTED · VERIFYING...'
                         : `CASH / COUNTER REQUESTED · STAFF NOTIFIED`}
                     </div>
@@ -1345,20 +1374,26 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               </div>
 
               {/* Payment Mode Buttons: Online / Cash / Counter */}
-              {bill.allPaid ? (
+              {displayBill.allPaid || settledReceipt ? (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
                   <div className="text-xs font-extrabold text-emerald-800">
-                    This bill is paid!
+                    {displayBill.allPaid ? 'This bill is paid in full!' : 'Payment submitted!'}
                   </div>
                   <p className="mt-1 text-[11px] text-emerald-700">
-                    Ordering anything else will automatically create a separate new bill.
+                    Scanning the table QR code again will start a fresh check-in and ordering process.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('menu')}
+                    onClick={() => {
+                      setSettledReceipt(null);
+                      setGuestNameInput('');
+                      setGuestPhoneInput('');
+                      setCheckInError('');
+                      setActiveTab('menu');
+                    }}
                     className="mt-2.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-blue-700"
                   >
-                    Order More (Start New Bill)
+                    Start Fresh QR Check-In →
                   </button>
                 </div>
               ) : (
@@ -1490,7 +1525,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
               )}
 
               {/* Post-meal Google Review Card ("How was your meal?") */}
-              {!state.reviewed ? (
+              {!(settledReceipt ? settledReceipt.reviewed : state.reviewed) ? (
                 <ReviewCard
                   rating={rating}
                   setRating={setRating}
@@ -1506,7 +1541,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                 <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-center">
                   <Sparkles className="mx-auto h-7 w-7 text-blue-600" />
                   <h3 className="mt-2 text-sm font-extrabold text-slate-900">
-                    Thank you for your {state.review?.rating}-Star review!
+                    Thank you for your {settledReceipt ? settledReceipt.reviewRating : state.review?.rating}-Star review!
                   </h3>
                   <a
                     href={resolveGoogleReviewTarget(settings.google_review_url, settings.restaurant_name)}

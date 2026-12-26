@@ -534,8 +534,9 @@ app.get('/api/tables', (req, res) => {
       .filter((o) => o.payment_status !== 'paid')
       .reduce((s, o) => s + Number(o.total_amount || 0), 0);
     const unpaidTotal = pendingApprovalOrders.length > 0 ? pendingApprovalTotal : sessionUnpaidTotal;
-    const totalSessionBill = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const sessionBillTotal = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
     const hasPendingPay = pendingApprovalOrders.length > 0;
+    const totalSessionBill = sessionBillTotal > 0 ? sessionBillTotal : pendingApprovalTotal;
     const activeOrdersCount = orders.filter((o) => o.status !== 'served').length;
     const latestOrder = orders[0] || null;
     const allPaid = orders.length > 0 && orders.every((o) => o.payment_status === 'paid');
@@ -545,7 +546,7 @@ app.get('/api/tables', (req, res) => {
       active_session_id: t.active_session_id,
       ordersCount: orders.length,
       activeOrdersCount,
-      latestStatus: latestOrder ? latestOrder.status : 'idle',
+      latestStatus: latestOrder ? latestOrder.status : hasPendingPay ? 'pay pending' : 'idle',
       latestOrderNumber: latestOrder ? latestOrder.order_number : null,
       paymentStatus: hasPendingPay
         ? pendingApprovalOrders[0].payment_status
@@ -1103,6 +1104,10 @@ app.post('/api/tables/:code/pay', async (req, res) => {
     "UPDATE orders SET payment_method = ?, payment_status = ?, payment_ref = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'"
   ).run(method, nextStatus, String(ref || '').trim(), code, table.active_session_id);
 
+  // Rotate table session immediately after customer pays so scanning the QR again starts completely fresh
+  const nextSession = newSessionId();
+  db.prepare('UPDATE dining_tables SET active_session_id = ? WHERE code = ?').run(nextSession, code);
+
   if (method === 'cash') {
     db.prepare("INSERT INTO waiter_calls (table_code, reason, status, created_at) VALUES (?, ?, 'pending', ?)")
       .run(code, `Collect Cash (${formatMoney(totalBill, currency)})`, new Date().toISOString());
@@ -1120,7 +1125,7 @@ app.post('/api/tables/:code/pay', async (req, res) => {
     messageBody: `💳 *Payment Update (${table.label})*\nMethod: ${method.toUpperCase()}\nAmount: ${formatMoney(totalBill, currency)}${ref ? `\nRef: ${ref}` : ''}`,
   });
 
-  res.json({ ok: true, method, status: nextStatus, totalBill });
+  res.json({ ok: true, method, status: nextStatus, totalBill, nextSessionId: nextSession });
 });
 
 app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, res) => {
@@ -1137,8 +1142,10 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     .all(code);
 
   let totalPaid = 0;
+  let shouldRotateSession = false;
   if (pendingApproval.length > 0) {
     totalPaid = pendingApproval.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    shouldRotateSession = pendingApproval.some((o) => o.session_id === table.active_session_id);
     db.prepare(
       "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND status != 'cancelled' AND payment_status IN ('pending_verification', 'requested_cash')"
     ).run(method || null, now, code);
@@ -1147,9 +1154,14 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
       .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
       .all(code, table.active_session_id);
     totalPaid = unpaid.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    shouldRotateSession = unpaid.length > 0;
     db.prepare(
       "UPDATE orders SET payment_method = COALESCE(?, payment_method, 'cash'), payment_status = 'paid', paid_at = ? WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'"
     ).run(method || null, now, code, table.active_session_id);
+  }
+
+  if (shouldRotateSession) {
+    db.prepare('UPDATE dining_tables SET active_session_id = ? WHERE code = ?').run(newSessionId(), code);
   }
 
   db.prepare("UPDATE waiter_calls SET status = 'attended', attended_at = ? WHERE table_code = ? AND status = 'pending'")

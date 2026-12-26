@@ -505,15 +505,16 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
       const pendingTotal = pendingApproval.reduce((s, o) => s + o.total_amount, 0);
       const sessionUnpaid = orders.filter((o) => o.payment_status !== 'paid').reduce((s, o) => s + o.total_amount, 0);
       const unpaidTotal = pendingApproval.length > 0 ? pendingTotal : sessionUnpaid;
-      const totalSessionBill = orders.reduce((s, o) => s + o.total_amount, 0);
+      const sessionBillTotal = orders.reduce((s, o) => s + o.total_amount, 0);
       const latest = orders[0] || null;
       const hasPendingPay = pendingApproval.length > 0;
+      const totalSessionBill = sessionBillTotal > 0 ? sessionBillTotal : pendingTotal;
       return {
         ...pub,
         active_session_id: t.active_session_id,
         ordersCount: orders.length,
         activeOrdersCount: orders.filter((o) => o.status !== 'served').length,
-        latestStatus: latest ? latest.status : 'idle',
+        latestStatus: latest ? latest.status : hasPendingPay ? 'pay pending' : 'idle',
         latestOrderNumber: latest ? latest.order_number : null,
         paymentStatus: hasPendingPay ? pendingApproval[0].payment_status : latest ? latest.payment_status : 'unpaid',
         paymentMethod: hasPendingPay ? pendingApproval[0].payment_method : latest ? latest.payment_method : null,
@@ -634,6 +635,8 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         o.payment_status = nextStatus;
         o.payment_ref = ref;
       });
+      const nextSession = randId();
+      table.active_session_id = nextSession;
       if (payMethod === 'cash') {
         st.waiter_calls.unshift({
           id: st.seq.callId++,
@@ -656,7 +659,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
       });
       saveState(st);
       emitStaticEvent('payment_updated', { tableCode: code });
-      return { ok: true, method: payMethod, status: nextStatus, totalBill };
+      return { ok: true, method: payMethod, status: nextStatus, totalBill, nextSessionId: nextSession };
     }
 
     if (action === 'confirm-payment' && method === 'POST') {
@@ -678,11 +681,15 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
                 o.status !== 'cancelled' &&
                 o.payment_status !== 'paid'
             );
+      const shouldRotate = targets.some((o) => o.session_id === table.active_session_id);
       targets.forEach((o) => {
         o.payment_method = o.payment_method || 'cash';
         o.payment_status = 'paid';
         o.paid_at = now;
       });
+      if (shouldRotate) {
+        table.active_session_id = randId();
+      }
       saveState(st);
       emitStaticEvent('payment_updated', { tableCode: code, status: 'paid' });
       return { ok: true };
