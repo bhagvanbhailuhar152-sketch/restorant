@@ -4,7 +4,15 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const express = require('express');
 const QRCode = require('qrcode');
-const { db, newSessionId, getAllSettings, getPublicSettings, upsertSetting } = require('./db');
+const {
+  db,
+  CUSTOMER_RETENTION_DAYS,
+  pruneExpiredCustomers,
+  newSessionId,
+  getAllSettings,
+  getPublicSettings,
+  upsertSetting,
+} = require('./db');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -787,6 +795,7 @@ function upsertCustomerCheckIn({ table, fullName, phone }) {
     )
     .run(cleanName, cleanPhone, normalized, table.code, table.active_session_id, now, now);
 
+  pruneExpiredCustomers(CUSTOMER_RETENTION_DAYS);
   return db.prepare('SELECT * FROM customers WHERE id = ?').get(info.lastInsertRowid);
 }
 
@@ -1384,13 +1393,24 @@ app.get('/api/owner/overview', requireRole('owner'), (_req, res) => {
   });
 });
 
-// --- Owner-Only Customer Details Directory ---
-app.get('/api/owner/customers', requireRole('owner'), (_req, res) => {
-  const rows = db.prepare('SELECT * FROM customers ORDER BY last_visited_at DESC, id DESC LIMIT 500').all();
+// --- Owner-Only Customer Details Directory (6-Month / 180-Day Retention) ---
+app.get('/api/owner/customers', requireRole('owner'), (req, res) => {
+  pruneExpiredCustomers(CUSTOMER_RETENTION_DAYS);
+  const rawDays = String(req.query.days || CUSTOMER_RETENTION_DAYS).toLowerCase();
+  const daysNum = rawDays === 'all' ? CUSTOMER_RETENTION_DAYS : Math.min(CUSTOMER_RETENTION_DAYS, Math.max(1, Number(rawDays) || CUSTOMER_RETENTION_DAYS));
+  const sinceIso = new Date(Date.now() - daysNum * 86400000).toISOString();
+
+  const allSixMonthRows = db
+    .prepare('SELECT phone_normalized FROM customers WHERE last_visited_at >= ?')
+    .all(new Date(Date.now() - CUSTOMER_RETENTION_DAYS * 86400000).toISOString());
   const visitCounts = new Map();
-  for (const row of rows) {
+  for (const row of allSixMonthRows) {
     visitCounts.set(row.phone_normalized, (visitCounts.get(row.phone_normalized) || 0) + 1);
   }
+
+  const rows = db
+    .prepare('SELECT * FROM customers WHERE last_visited_at >= ? ORDER BY last_visited_at DESC, id DESC LIMIT 10000')
+    .all(sinceIso);
 
   const activeTableRows = db.prepare('SELECT code, active_session_id FROM dining_tables').all();
   const activeSessionByTable = new Map(activeTableRows.map((t) => [t.code, t.active_session_id]));
@@ -1410,6 +1430,8 @@ app.get('/api/owner/customers', requireRole('owner'), (_req, res) => {
     const totalSpent = custOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
     const latest = custOrders[0] || null;
     const allPaid = custOrders.length > 0 && custOrders.every((o) => o.payment_status === 'paid');
+    const lastMs = Date.parse(c.last_visited_at) || Date.now();
+    const retainedUntil = new Date(lastMs + CUSTOMER_RETENTION_DAYS * 86400000).toISOString();
 
     return {
       id: c.id,
@@ -1419,6 +1441,8 @@ app.get('/api/owner/customers', requireRole('owner'), (_req, res) => {
       session_id: c.session_id,
       last_visited_at: c.last_visited_at,
       created_at: c.created_at,
+      retained_until: retainedUntil,
+      retention_days: CUSTOMER_RETENTION_DAYS,
       total_visits: visitCounts.get(c.phone_normalized) || 1,
       orders_count: custOrders.length,
       total_spent: totalSpent,
@@ -1430,6 +1454,50 @@ app.get('/api/owner/customers', requireRole('owner'), (_req, res) => {
   });
 
   res.json(detailed);
+});
+
+app.post('/api/owner/customers/import', requireRole('owner'), (req, res) => {
+  pruneExpiredCustomers(CUSTOMER_RETENTION_DAYS);
+  const incoming = Array.isArray(req.body?.customers) ? req.body.customers : [];
+  const cutoffMs = Date.now() - CUSTOMER_RETENTION_DAYS * 86400000;
+  let imported = 0;
+
+  for (const item of incoming.slice(0, 5000)) {
+    const cleanName = String(item?.full_name || '').trim().replace(/\s+/g, ' ');
+    const cleanPhone = String(item?.phone || '').trim();
+    const nameWords = cleanName ? cleanName.split(' ').filter(Boolean) : [];
+    if (!cleanName || /\d/.test(cleanName) || !/^[\p{L}\s]+$/u.test(cleanName) || nameWords.length < 2) {
+      continue;
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      continue;
+    }
+    const lastMs = Date.parse(item?.last_visited_at || item?.created_at || '');
+    if (!Number.isFinite(lastMs) || lastMs < cutoffMs) {
+      continue;
+    }
+    const createdAt = Number.isFinite(Date.parse(item?.created_at || ''))
+      ? new Date(item.created_at).toISOString()
+      : new Date(lastMs).toISOString();
+    const lastVisitedAt = new Date(lastMs).toISOString();
+    const tableCode = String(item?.table_code || 'T01').trim().toUpperCase().slice(0, 12) || 'T01';
+    const sessionId = String(item?.session_id || `arch-${lastMs}-${cleanPhone.slice(-4)}`).slice(0, 64);
+
+    const dup = db
+      .prepare(
+        'SELECT id FROM customers WHERE phone_normalized = ? AND (session_id = ? OR substr(created_at, 1, 19) = substr(?, 1, 19)) LIMIT 1'
+      )
+      .get(cleanPhone, sessionId, createdAt);
+    if (dup) continue;
+
+    db.prepare(
+      `INSERT INTO customers (full_name, phone, phone_normalized, table_code, session_id, last_visited_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(cleanName, cleanPhone, cleanPhone, tableCode, sessionId, lastVisitedAt, createdAt);
+    imported++;
+  }
+
+  res.json({ ok: true, imported, retentionDays: CUSTOMER_RETENTION_DAYS });
 });
 
 app.post('/api/owner/send-daily-report', requireRole('owner'), async (_req, res) => {

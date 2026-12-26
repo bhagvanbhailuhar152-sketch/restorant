@@ -225,6 +225,11 @@ function createInitialState() {
   };
 }
 
+function pruneOldCustomersStatic(st, days = 180) {
+  const cutoffIso = new Date(Date.now() - days * 86400000).toISOString();
+  st.customers = (st.customers || []).filter((c) => String(c.last_visited_at || c.created_at || '') >= cutoffIso);
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -254,6 +259,9 @@ function loadState() {
         parsed.customers = [];
         changed = true;
       }
+      const prevLen = parsed.customers.length;
+      pruneOldCustomersStatic(parsed, 180);
+      if (parsed.customers.length !== prevLen) changed = true;
       if (!parsed.seq) parsed.seq = {};
       if (!parsed.seq.customerId) {
         parsed.seq.customerId = parsed.customers.length + 1;
@@ -1067,11 +1075,18 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
 
   if (pathname === '/api/owner/customers' && method === 'GET') {
     assertRole('owner', headers, st);
+    pruneOldCustomersStatic(st, 180);
+    saveState(st);
+    const rawDays = String(urlObj.searchParams.get('days') || '180').toLowerCase();
+    const daysNum = rawDays === 'all' ? 180 : Math.min(180, Math.max(1, Number(rawDays) || 180));
+    const sinceIso = new Date(Date.now() - daysNum * 86400000).toISOString();
+
     const visits = new Map();
     for (const c of st.customers) {
       visits.set(c.phone_normalized, (visits.get(c.phone_normalized) || 0) + 1);
     }
     return [...st.customers]
+      .filter((c) => String(c.last_visited_at || c.created_at || '') >= sinceIso)
       .sort((a, b) => b.last_visited_at.localeCompare(a.last_visited_at))
       .map((c) => {
         const table = st.tables.find((t) => t.code === c.table_code);
@@ -1084,6 +1099,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         const totalSpent = custOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
         const latest = custOrders[0] || null;
         const allPaid = custOrders.length > 0 && custOrders.every((o) => o.payment_status === 'paid');
+        const lastMs = Date.parse(c.last_visited_at) || Date.now();
         return {
           id: c.id,
           full_name: c.full_name,
@@ -1092,6 +1108,8 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
           session_id: c.session_id,
           last_visited_at: c.last_visited_at,
           created_at: c.created_at,
+          retained_until: new Date(lastMs + 180 * 86400000).toISOString(),
+          retention_days: 180,
           total_visits: visits.get(c.phone_normalized) || 1,
           orders_count: custOrders.length,
           total_spent: totalSpent,
@@ -1101,6 +1119,44 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
           is_active_session: table?.active_session_id === c.session_id,
         };
       });
+  }
+
+  if (pathname === '/api/owner/customers/import' && method === 'POST') {
+    assertRole('owner', headers, st);
+    pruneOldCustomersStatic(st, 180);
+    const incoming = Array.isArray(body?.customers) ? body.customers : [];
+    const cutoffMs = Date.now() - 180 * 86400000;
+    let imported = 0;
+    for (const item of incoming.slice(0, 5000)) {
+      const cleanName = String(item?.full_name || '').trim().replace(/\s+/g, ' ');
+      const cleanPhone = String(item?.phone || '').trim();
+      const nameWords = cleanName ? cleanName.split(' ').filter(Boolean) : [];
+      if (!cleanName || /\d/.test(cleanName) || !/^[\p{L}\s]+$/u.test(cleanName) || nameWords.length < 2) continue;
+      if (!/^\d{10}$/.test(cleanPhone)) continue;
+      const lastMs = Date.parse(item?.last_visited_at || item?.created_at || '');
+      if (!Number.isFinite(lastMs) || lastMs < cutoffMs) continue;
+      const createdAt = Number.isFinite(Date.parse(item?.created_at || ''))
+        ? new Date(item.created_at).toISOString()
+        : new Date(lastMs).toISOString();
+      const sessionId = String(item?.session_id || `arch-${lastMs}-${cleanPhone.slice(-4)}`);
+      const dup = st.customers.some(
+        (c) => c.phone_normalized === cleanPhone && (c.session_id === sessionId || String(c.created_at).slice(0, 19) === createdAt.slice(0, 19))
+      );
+      if (dup) continue;
+      st.customers.push({
+        id: st.seq.customerId++,
+        full_name: cleanName,
+        phone: cleanPhone,
+        phone_normalized: cleanPhone,
+        table_code: String(item?.table_code || 'T01').toUpperCase(),
+        session_id: sessionId,
+        last_visited_at: new Date(lastMs).toISOString(),
+        created_at: createdAt,
+      });
+      imported++;
+    }
+    saveState(st);
+    return { ok: true, imported, retentionDays: 180 };
   }
 
   if (pathname === '/api/owner/send-daily-report' && method === 'POST') {

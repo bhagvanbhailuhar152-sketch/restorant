@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -18,6 +19,7 @@ import {
   Save,
   Search,
   Settings,
+  ShieldCheck,
   Star,
   Store,
   Trash2,
@@ -59,6 +61,13 @@ const TABS = [
   { id: 'settings', label: 'Payment QR & Settings' },
 ];
 
+const CUSTOMER_ARCHIVE_KEY = 'gusto_owner_customers_archive_v1';
+const SIX_MONTHS_MS = 180 * 86400000;
+
+function custSignature(c) {
+  return `${String(c?.phone || '').replace(/[^\d]/g, '').slice(-10)}::${String(c?.session_id || String(c?.created_at || '').slice(0, 19))}`;
+}
+
 export default function OwnerDashboardPage({ navigate }) {
   const [tab, setTab] = useState('overview');
   const [overview, setOverview] = useState(null);
@@ -68,6 +77,8 @@ export default function OwnerDashboardPage({ navigate }) {
   const [customers, setCustomers] = useState([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerTableFilter, setCustomerTableFilter] = useState('ALL');
+  const [customerPeriodDays, setCustomerPeriodDays] = useState('180');
+  const archiveSyncedRef = useRef(false);
   const [settingsForm, setSettingsForm] = useState({});
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -110,14 +121,50 @@ export default function OwnerDashboardPage({ navigate }) {
         apiGet('/api/menu'),
         apiGet('/api/tables'),
         apiGet('/api/orders?scope=today'),
-        apiGet('/api/owner/customers'),
+        apiGet('/api/owner/customers?days=180'),
       ]);
       setOverview(ov);
       setMenu(mn);
       setTables(tb);
       setOrders(ords);
-      setCustomers(custs || []);
       setSettingsForm(ov.settings || {});
+
+      // Keep 6-month (180-day) Owner-device backup archive & auto-restore missing rows if server restarted
+      let nextCustomers = Array.isArray(custs) ? custs : [];
+      try {
+        const cutoff = Date.now() - SIX_MONTHS_MS;
+        const rawArch = localStorage.getItem(CUSTOMER_ARCHIVE_KEY);
+        const archived = (rawArch ? JSON.parse(rawArch) : []).filter(
+          (c) => Date.parse(c?.last_visited_at || c?.created_at || '') >= cutoff
+        );
+
+        if (!archiveSyncedRef.current && archived.length > 0) {
+          archiveSyncedRef.current = true;
+          const serverSigs = new Set(nextCustomers.map(custSignature));
+          const missingFromServer = archived.filter((a) => !serverSigs.has(custSignature(a)));
+          if (missingFromServer.length > 0) {
+            await apiPost('/api/owner/customers/import', { customers: missingFromServer });
+            nextCustomers = await apiGet('/api/owner/customers?days=180');
+          }
+        }
+
+        const mergedMap = new Map();
+        for (const item of [...archived, ...nextCustomers]) {
+          if (Date.parse(item?.last_visited_at || item?.created_at || '') < cutoff) continue;
+          const sig = custSignature(item);
+          const prev = mergedMap.get(sig);
+          if (!prev || Date.parse(item.last_visited_at) >= Date.parse(prev.last_visited_at)) {
+            mergedMap.set(sig, item);
+          }
+        }
+        const mergedList = Array.from(mergedMap.values()).sort(
+          (a, b) => Date.parse(b.last_visited_at) - Date.parse(a.last_visited_at)
+        );
+        localStorage.setItem(CUSTOMER_ARCHIVE_KEY, JSON.stringify(mergedList));
+      } catch {
+        // ignore storage quota errors
+      }
+      setCustomers(nextCustomers);
     } finally {
       setLoading(false);
     }
@@ -1339,9 +1386,13 @@ export default function OwnerDashboardPage({ navigate }) {
         </div>
       )}
 
-      {/* ================= TAB: CUSTOMER DETAILS (OWNER ONLY) ================= */}
+      {/* ================= TAB: CUSTOMER DETAILS (OWNER ONLY · 6-MONTH RETENTION) ================= */}
       {tab === 'customers' && (() => {
+        const periodDaysNum = Number(customerPeriodDays || 180);
+        const periodCutoffMs = Date.now() - periodDaysNum * 86400000;
         const filteredCustomers = customers.filter((c) => {
+          const visitMs = Date.parse(c.last_visited_at || c.created_at || '');
+          if (Number.isFinite(visitMs) && visitMs < periodCutoffMs) return false;
           if (customerTableFilter !== 'ALL' && c.table_code !== customerTableFilter) return false;
           if (!customerSearch.trim()) return true;
           const q = customerSearch.toLowerCase();
@@ -1351,12 +1402,12 @@ export default function OwnerDashboardPage({ navigate }) {
             String(c.table_code || '').toLowerCase().includes(q)
           );
         });
-        const repeatGuests = customers.filter((c) => c.total_visits > 1).length;
-        const totalGuestRevenue = customers.reduce((s, c) => s + Number(c.total_spent || 0), 0);
+        const repeatGuests = filteredCustomers.filter((c) => c.total_visits > 1).length;
+        const totalGuestRevenue = filteredCustomers.reduce((s, c) => s + Number(c.total_spent || 0), 0);
 
         const exportCustomersCsv = () => {
           const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-          const header = ['Full Name', 'Phone Number', 'Table', 'Visits', 'Orders', 'Total Spent', 'Last Visit'];
+          const header = ['Full Name', 'Phone Number', 'Table', 'Visits', 'Orders', 'Total Spent', 'Last Visit', 'Saved Until (6M)'];
           const rows = filteredCustomers.map((c) => [
             c.full_name,
             c.phone,
@@ -1365,15 +1416,48 @@ export default function OwnerDashboardPage({ navigate }) {
             c.orders_count,
             c.total_spent,
             c.last_visited_at,
+            c.retained_until || '',
           ]);
           const csv = [header, ...rows].map((r) => r.map(esc).join(',')).join('\n');
           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `gusto-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.download = `gusto-customers-6months-${new Date().toISOString().slice(0, 10)}.csv`;
           a.click();
           URL.revokeObjectURL(url);
+        };
+
+        const exportBackupJson = () => {
+          const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), retentionDays: 180, customers }, null, 2)], {
+            type: 'application/json',
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `gusto-customers-backup-6m-${new Date().toISOString().slice(0, 10)}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast('6-Month Customer JSON backup downloaded!');
+        };
+
+        const handleImportJsonBackup = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = async () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || '{}'));
+              const list = Array.isArray(parsed) ? parsed : parsed.customers || [];
+              const res = await apiPost('/api/owner/customers/import', { customers: list });
+              await loadAll();
+              showToast(`Restored ${res.imported} customer record(s) from backup!`);
+            } catch {
+              showToast('Could not read customer backup JSON file.');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
         };
 
         return (
@@ -1381,28 +1465,71 @@ export default function OwnerDashboardPage({ navigate }) {
             {/* Filter & Export Header */}
             <div className="flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div>
-                <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-                  <Users className="h-4 w-4 text-blue-600" /> Customer Details Directory
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Private guest names &amp; phone numbers collected on QR scan (visible to Owner only)
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                    <Users className="h-4 w-4 text-blue-600" /> Customer Details Directory
+                  </h2>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                    <ShieldCheck className="h-3 w-3" /> 6 Months (180 Days) Saved
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Private guest names &amp; phone numbers retained for 6 months (visible to Owner only · auto-backed up)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={exportCustomersCsv}
-                disabled={filteredCustomers.length === 0}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-extrabold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" /> Export CSV
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exportCustomersCsv}
+                  disabled={filteredCustomers.length === 0}
+                  className="flex items-center justify-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-extrabold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={exportBackupJson}
+                  disabled={customers.length === 0}
+                  className="flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" /> Backup JSON
+                </button>
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-blue-300">
+                  <Upload className="h-3.5 w-3.5" /> Restore
+                  <input type="file" accept=".json,application/json" onChange={handleImportJsonBackup} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            {/* 6-Month Period Selector Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: '180', label: 'Last 6 Months (180d)' },
+                { id: '30', label: 'Last 30 Days' },
+                { id: '7', label: 'Last 7 Days' },
+                { id: '1', label: 'Today' },
+              ].map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setCustomerPeriodDays(p.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                    customerPeriodDays === p.id
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+                  }`}
+                >
+                  <Clock className="h-3 w-3" />
+                  {p.label}
+                </button>
+              ))}
             </div>
 
             {/* Summary KPIs */}
             <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
-                <div className="text-xl font-black text-blue-600 sm:text-3xl">{customers.length}</div>
-                <div className="mt-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">Total Customers</div>
+                <div className="text-xl font-black text-blue-600 sm:text-3xl">{filteredCustomers.length}</div>
+                <div className="mt-0.5 text-[11px] font-semibold text-slate-500 sm:text-xs">Customers ({periodDaysNum}d)</div>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
                 <div className="text-xl font-black text-slate-900 sm:text-3xl">{repeatGuests}</div>

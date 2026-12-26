@@ -144,7 +144,7 @@ async function run() {
     assert.equal(JSON.stringify(kds1.data).includes('9876543210'), false);
     assert.equal(JSON.stringify(kds1.data).includes('Karan Shah'), false);
 
-    // Verify Owner Customer Details directory sees guest details + order spend
+    // Verify Owner Customer Details directory sees guest details + order spend + 6-month retention metadata
     const ownerCustomers = await api('GET', '/api/owner/customers', undefined, ownerToken);
     assert.equal(ownerCustomers.status, 200);
     const karan = ownerCustomers.data.find((c) => c.id === customerId);
@@ -154,6 +154,63 @@ async function run() {
     assert.equal(karan.table_code, 'T08');
     assert.equal(karan.orders_count, 1);
     assert.equal(karan.total_spent, orderRes.data.total_amount);
+    assert.equal(karan.retention_days, 180);
+    assert.ok(karan.retained_until);
+
+    // 6-month (180-day) Customer Retention & Owner Backup Import tests
+    assert.equal((await api('POST', '/api/owner/customers/import', { customers: [] })).status, 401);
+    assert.equal((await api('POST', '/api/owner/customers/import', { customers: [] }, kitchenToken)).status, 403);
+    const within150DaysIso = new Date(Date.now() - 150 * 86400000).toISOString();
+    const expired200DaysIso = new Date(Date.now() - 200 * 86400000).toISOString();
+    const importRes = await api(
+      'POST',
+      '/api/owner/customers/import',
+      {
+        customers: [
+          {
+            full_name: 'Old Guest Kept',
+            phone: '9811223344',
+            table_code: 'T02',
+            session_id: 'arch-150d',
+            last_visited_at: within150DaysIso,
+            created_at: within150DaysIso,
+          },
+          {
+            full_name: 'Expired Guest Dropped',
+            phone: '9899887766',
+            table_code: 'T03',
+            session_id: 'arch-200d',
+            last_visited_at: expired200DaysIso,
+            created_at: expired200DaysIso,
+          },
+        ],
+      },
+      ownerToken
+    );
+    assert.equal(importRes.status, 200);
+    assert.equal(importRes.data.imported, 1);
+    const custAfterImport = await api('GET', '/api/owner/customers?days=180', undefined, ownerToken);
+    assert.ok(custAfterImport.data.some((c) => c.full_name === 'Old Guest Kept'));
+    assert.equal(custAfterImport.data.some((c) => c.full_name === 'Expired Guest Dropped'), false);
+    // Re-importing same 150d customer deduplicates cleanly
+    const reimportRes = await api(
+      'POST',
+      '/api/owner/customers/import',
+      {
+        customers: [
+          {
+            full_name: 'Old Guest Kept',
+            phone: '9811223344',
+            table_code: 'T02',
+            session_id: 'arch-150d',
+            last_visited_at: within150DaysIso,
+            created_at: within150DaysIso,
+          },
+        ],
+      },
+      ownerToken
+    );
+    assert.equal(reimportRes.data.imported, 0);
 
     const prepRes = await api('PATCH', `/api/orders/${orderId}/status`, { status: 'preparing' }, kitchenToken);
     assert.equal(prepRes.status, 200);

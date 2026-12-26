@@ -3,8 +3,13 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
-const dataDir = path.join(__dirname, '..', 'data');
+const dataDir =
+  process.env.RENDER_DISK_PATH ||
+  process.env.DATA_DIR ||
+  path.join(__dirname, '..', 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+
+const CUSTOMER_RETENTION_DAYS = 180; // Keep customer history for 6 months
 
 const dbPath = process.env.DB_PATH || path.join(dataDir, 'restaurant.db');
 const db = new DatabaseSync(dbPath);
@@ -129,6 +134,18 @@ if (!reviewCols.includes('reviewer_name')) {
 }
 if (!reviewCols.includes('source')) {
   db.exec("ALTER TABLE reviews ADD COLUMN source TEXT NOT NULL DEFAULT 'table';");
+}
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_customers_last_visited ON customers(last_visited_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone_normalized);
+  CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id);
+`);
+
+function pruneExpiredCustomers(retentionDays = CUSTOMER_RETENTION_DAYS) {
+  const cutoffIso = new Date(Date.now() - retentionDays * 86400000).toISOString();
+  // Preserve foreign-key-safe unlinked check-ins older than 6 months only
+  db.prepare('DELETE FROM customers WHERE last_visited_at < ?').run(cutoffIso);
 }
 
 function newSessionId() {
@@ -361,6 +378,7 @@ function seedIfEmpty() {
 }
 
 seedIfEmpty();
+pruneExpiredCustomers(CUSTOMER_RETENTION_DAYS);
 
 function getPublicSettings() {
   const all = getAllSettings();
@@ -377,6 +395,8 @@ function getPublicSettings() {
 
 module.exports = {
   db,
+  CUSTOMER_RETENTION_DAYS,
+  pruneExpiredCustomers,
   newSessionId,
   getAllSettings,
   getPublicSettings,
