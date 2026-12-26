@@ -1533,6 +1533,10 @@ if (fs.existsSync(distDir)) {
           res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
           res.setHeader('Cache-Control', 'no-cache');
         }
+        if (filePath.endsWith('.apk')) {
+          res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+          res.setHeader('Content-Disposition', 'attachment; filename="Gusto-Smart-QR.apk"');
+        }
       },
     })
   );

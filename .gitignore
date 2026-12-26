@@ -1,5 +1,8 @@
 node_modules/
 data/
 dist/
+android-wrapper/build/
+android-wrapper/*.keystore
+android-wrapper/*.jks
 .env
 *.log

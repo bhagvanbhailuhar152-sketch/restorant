@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { QrCode, UtensilsCrossed, Flame, LayoutDashboard, Lock, Download } from 'lucide-react';
+import { QrCode, UtensilsCrossed, Flame, LayoutDashboard, Lock } from 'lucide-react';
 import { clearStaffSession, getStaffSession, subscribeStaffSession } from '../utils/api';
-import { getPwaState, promptPwaInstall, subscribePwaState } from '../utils/pwa';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
 export default function TopNav({ currentPath, navigate }) {
   const [session, setSession] = useState(getStaffSession);
-  const [pwaState, setPwaState] = useState(getPwaState);
   useEffect(() => subscribeStaffSession(setSession), []);
-  useEffect(() => subscribePwaState(setPwaState), []);
 
   const links = [
     { label: 'System Hub', shortLabel: 'Hub', path: '/', icon: QrCode },
@@ -67,17 +64,6 @@ export default function TopNav({ currentPath, navigate }) {
                 </button>
               );
             })}
-            {pwaState.canInstall && (
-              <button
-                type="button"
-                onClick={() => promptPwaInstall()}
-                title="Install Gusto App"
-                className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Install App</span>
-              </button>
-            )}
             {session && (
               <button
                 onClick={() => clearStaffSession()}
@@ -92,15 +78,6 @@ export default function TopNav({ currentPath, navigate }) {
 
           {/* Compact status / Lock button on mobile top-right */}
           <div className="flex items-center gap-1.5 sm:hidden">
-            {pwaState.canInstall && (
-              <button
-                type="button"
-                onClick={() => promptPwaInstall()}
-                className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700"
-              >
-                <Download className="h-3 w-3" /> App
-              </button>
-            )}
             {session && (
               <button
                 onClick={() => clearStaffSession()}

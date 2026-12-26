@@ -48,8 +48,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept live REST APIs or SSE streams (/api/stream)
-  if (url.pathname.startsWith('/api/')) return;
+  // Never intercept live REST APIs, SSE streams, or APK downloads
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.apk')) return;
 
   // Network-first for HTML navigation so fresh deploys apply right away,
   // falling back to cached shell if device goes offline.
