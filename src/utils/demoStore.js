@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { haversineMeters } from './geo';
+import { parseLocationInput } from './locationParser.mjs';
 
 const STORAGE_KEY = 'smartqr_restaurant_state_v1';
 const CHANNEL_NAME = 'smartqr_restaurant_events';
@@ -178,6 +179,7 @@ function createInitialState() {
       low_stock_threshold: '5',
       geofence_enabled: '1',
       geofence_radius_m: '400',
+      restaurant_address: 'Mayur Restaurant & Banquet, Ahmedabad, GJ',
       restaurant_lat: '23.083374',
       restaurant_lng: '72.657089',
       owner_pin: '1234',
@@ -1038,6 +1040,31 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     saveState(st);
     emitStaticEvent('review_added', rev);
     return rev;
+  }
+
+  // --- Owner Resolve Location (static fallback + Nominatim) ---
+  if (pathname === '/api/owner/resolve-location' && method === 'POST') {
+    assertRole('owner', headers, st);
+    const q = String(body?.input || '').trim();
+    const direct = parseLocationInput(q);
+    if (direct) {
+      return { resolved: direct, results: [{ label: direct.label || `${direct.lat}, ${direct.lng}`, ...direct }] };
+    }
+    const resp = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`
+    );
+    const data = resp.ok ? await resp.json() : [];
+    const results = (Array.isArray(data) ? data : []).map((item) => ({
+      label: String(item.display_name || q).slice(0, 140),
+      lat: Number(item.lat).toFixed(6),
+      lng: Number(item.lon).toFixed(6),
+    }));
+    if (results.length === 0) {
+      const err = new Error('No matching location found. Paste a Google Maps link or lat, lng.');
+      err.status = 404;
+      throw err;
+    }
+    return { results };
   }
 
   // --- Owner Overview & Daily Report ---

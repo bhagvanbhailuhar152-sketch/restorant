@@ -183,6 +183,7 @@ function seedIfEmpty() {
     low_stock_threshold: '5',
     geofence_enabled: '1',
     geofence_radius_m: '400',
+    restaurant_address: 'Mayur Restaurant & Banquet, Ahmedabad, GJ',
     restaurant_lat: '23.083374',
     restaurant_lng: '72.657089',
     owner_pin: '1234',

@@ -49,6 +49,7 @@ import {
 } from '../utils/reviewUrl';
 import { playChime } from '../utils/sound';
 import { downloadDailySalesInvoicePdf } from '../utils/invoicePdf.mjs';
+import { parseLocationInput } from '../utils/locationParser.mjs';
 import QrImage, { downloadQrPng } from '../components/QrImage';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -92,6 +93,9 @@ export default function OwnerDashboardPage({ navigate }) {
   const [showDailyInvoice, setShowDailyInvoice] = useState(false);
   const [apiBaseInput, setApiBaseInput] = useState(getConfiguredApiBase);
   const [capturingGps, setCapturingGps] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [resolvingLocation, setResolvingLocation] = useState(false);
+  const [locationMatches, setLocationMatches] = useState([]);
   const [reviewQrTable, setReviewQrTable] = useState('GENERAL');
   const [copiedReviewUrl, setCopiedReviewUrl] = useState(false);
 
@@ -308,11 +312,13 @@ export default function OwnerDashboardPage({ navigate }) {
       const payload = {
         ...settingsForm,
         geofence_radius_m: cleanRadius,
+        restaurant_address: String(settingsForm.restaurant_address ?? '').trim(),
         restaurant_lat: String(settingsForm.restaurant_lat ?? '').trim(),
         restaurant_lng: String(settingsForm.restaurant_lng ?? '').trim(),
       };
       await apiPatch('/api/settings', payload);
       settingsDirtyRef.current = false;
+      setLocationMatches([]);
       await loadAll();
       showToast(`Settings saved live! Range: ${cleanRadius}m`);
     } catch (err) {
@@ -327,23 +333,83 @@ export default function OwnerDashboardPage({ navigate }) {
         showToast('Please enter a valid range of at least 10 meters.');
         return;
       }
+      const latStr = String(settingsForm.restaurant_lat ?? '').trim();
+      const lngStr = String(settingsForm.restaurant_lng ?? '').trim();
+      const enabled = settingsForm.geofence_enabled !== '0' ? '1' : '0';
+      if (
+        enabled === '1' &&
+        (!latStr ||
+          !lngStr ||
+          !Number.isFinite(Number(latStr)) ||
+          !Number.isFinite(Number(lngStr)))
+      ) {
+        showToast('Enter valid restaurant Latitude & Longitude or search location above.');
+        return;
+      }
       const cleanRadius = String(Math.round(rawRadius));
       const payload = {
-        geofence_enabled: settingsForm.geofence_enabled !== '0' ? '1' : '0',
+        geofence_enabled: enabled,
         geofence_radius_m: cleanRadius,
-        restaurant_lat: String(settingsForm.restaurant_lat ?? '').trim(),
-        restaurant_lng: String(settingsForm.restaurant_lng ?? '').trim(),
+        restaurant_address: String(settingsForm.restaurant_address ?? '').trim(),
+        restaurant_lat: latStr,
+        restaurant_lng: lngStr,
       };
       await apiPatch('/api/settings', payload);
       settingsDirtyRef.current = false;
+      setLocationMatches([]);
       await loadAll();
       showToast(
         payload.geofence_enabled === '1'
-          ? `Order range updated to ${cleanRadius}m!`
+          ? `Restaurant location & ${cleanRadius}m range saved!`
           : 'Range lock disabled!'
       );
     } catch (err) {
-      showToast(err.message || 'Could not update range');
+      showToast(err.message || 'Could not update location & range');
+    }
+  };
+
+  const applyLocationMatch = (match) => {
+    settingsDirtyRef.current = true;
+    setSettingsForm((s) => ({
+      ...s,
+      geofence_enabled: '1',
+      restaurant_lat: match.lat,
+      restaurant_lng: match.lng,
+      restaurant_address: match.label || s.restaurant_address || '',
+    }));
+    setLocationMatches([]);
+    showToast('Location applied! Click "Save Location & Range" to confirm.');
+  };
+
+  const handleResolveLocation = async () => {
+    const q = locationQuery.trim();
+    if (!q) {
+      showToast('Paste a Google/Bing Maps link, area name, or lat, lng coordinates.');
+      return;
+    }
+    const localHit = parseLocationInput(q);
+    if (localHit) {
+      applyLocationMatch(localHit);
+      return;
+    }
+    setResolvingLocation(true);
+    setLocationMatches([]);
+    try {
+      const res = await apiPost('/api/owner/resolve-location', { input: q });
+      if (res?.resolved) {
+        applyLocationMatch(res.resolved);
+      } else if (Array.isArray(res?.results) && res.results.length === 1) {
+        applyLocationMatch(res.results[0]);
+      } else if (Array.isArray(res?.results) && res.results.length > 0) {
+        setLocationMatches(res.results);
+        showToast('Select your exact restaurant location from the list below.');
+      } else {
+        showToast('Location not found. Try pasting a Google Maps URL or lat, lng.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not resolve location');
+    } finally {
+      setResolvingLocation(false);
     }
   };
 
@@ -1908,12 +1974,12 @@ export default function OwnerDashboardPage({ navigate }) {
               </div>
             </div>
 
-            {/* Order Range Lock (Geofencing) */}
+            {/* Restaurant Location & Order Range Lock (Geofencing) */}
             <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-blue-700">
                   <MapPin className="h-4 w-4" />
-                  {settingsForm.geofence_radius_m || '400'}m Order Range Lock (Geofencing)
+                  Restaurant Location &amp; {settingsForm.geofence_radius_m || '400'}m Range Lock
                 </div>
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-800">
                   <input
@@ -1925,14 +1991,88 @@ export default function OwnerDashboardPage({ navigate }) {
                   Enforce Range
                 </label>
               </div>
-              <button
-                type="button"
-                onClick={handleSetCurrentLocation}
-                disabled={capturingGps}
-                className="w-full rounded-xl bg-blue-600 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
-              >
-                {capturingGps ? 'Detecting GPS...' : '📍 Use My Current Location as Restaurant Center'}
-              </button>
+
+              <Field
+                label="Restaurant Location / Address"
+                placeholder="e.g. A-6, Mayur Restaurant, Ahmedabad"
+                value={settingsForm.restaurant_address ?? ''}
+                onChange={(v) => updateSettingField('restaurant_address', v)}
+              />
+
+              {/* Paste Map Link, Place Name, or Coordinates */}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Set Location via Map Link, Restaurant Name, or Lat/Lng
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={locationQuery}
+                    onChange={(e) => setLocationQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleResolveLocation();
+                      }
+                    }}
+                    placeholder="Paste Google/Bing Maps link, area name, or 23.083374, 72.657089"
+                    className="min-w-0 flex-1 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResolveLocation}
+                    disabled={resolvingLocation}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-blue-700 disabled:opacity-60"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    {resolvingLocation ? 'Finding...' : 'Apply'}
+                  </button>
+                </div>
+                {locationMatches.length > 0 && (
+                  <div className="mt-2 space-y-1.5 rounded-xl border border-blue-200 bg-white p-2.5">
+                    <div className="text-[11px] font-bold text-slate-700">
+                      Select matching location:
+                    </div>
+                    {locationMatches.map((m, idx) => (
+                      <button
+                        key={`${m.lat}-${m.lng}-${idx}`}
+                        type="button"
+                        onClick={() => applyLocationMatch(m)}
+                        className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-[11px] hover:border-blue-400 hover:bg-blue-50"
+                      >
+                        <span className="font-semibold text-slate-800">{m.label}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-blue-700">
+                          {m.lat}, {m.lng}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSetCurrentLocation}
+                  disabled={capturingGps}
+                  className="flex-1 rounded-xl border border-blue-300 bg-white py-2 px-3 text-xs font-extrabold text-blue-700 shadow-xs hover:bg-blue-50"
+                >
+                  {capturingGps ? 'Detecting GPS...' : '📍 Use My Current Location'}
+                </button>
+                {settingsForm.restaurant_lat && settingsForm.restaurant_lng && (
+                  <a
+                    href={`https://www.google.com/maps?q=${encodeURIComponent(
+                      `${settingsForm.restaurant_lat},${settingsForm.restaurant_lng}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-blue-400 hover:text-blue-700"
+                  >
+                    View on Map <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Field
                   label="Latitude"
@@ -1983,7 +2123,7 @@ export default function OwnerDashboardPage({ navigate }) {
                   onClick={handleSaveGeofence}
                   className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-slate-800"
                 >
-                  Save Range
+                  Save Location &amp; Range
                 </button>
               </div>
             </div>

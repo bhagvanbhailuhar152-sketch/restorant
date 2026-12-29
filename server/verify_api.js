@@ -448,6 +448,43 @@ async function run() {
     assert.equal(resetRange.status, 200);
     assert.equal(resetRange.data.geofence_radius_m, '400');
 
+    // 10c. Verify Owner location link/coordinates resolver & address persistence
+    assert.equal((await api('POST', '/api/owner/resolve-location', { input: '23.083374, 72.657089' })).status, 401);
+    assert.equal((await api('POST', '/api/owner/resolve-location', { input: 'http://127.0.0.1:9000/secret' }, ownerToken)).status, 400);
+
+    const bingResolve = await api(
+      'POST',
+      '/api/owner/resolve-location',
+      {
+        input:
+          'https://www.bing.com/maps/directions?rtp=pos.23.053545_72.669693~pos.23.083374_72.657089_Mayur_Restaurant',
+      },
+      ownerToken
+    );
+    assert.equal(bingResolve.status, 200);
+    assert.equal(bingResolve.data.resolved.lat, '23.083374');
+    assert.equal(bingResolve.data.resolved.lng, '72.657089');
+
+    const gmapResolve = await api(
+      'POST',
+      '/api/owner/resolve-location',
+      { input: 'https://www.google.com/maps/place/Gusto+Bistro/@23.040120,72.528910,17z/data=!3d23.041234!4d72.529876' },
+      ownerToken
+    );
+    assert.equal(gmapResolve.status, 200);
+    assert.equal(gmapResolve.data.resolved.lat, '23.041234');
+    assert.equal(gmapResolve.data.resolved.lng, '72.529876');
+
+    const saveAddr = await api(
+      'PATCH',
+      '/api/settings',
+      { restaurant_address: 'Sindhu Bhavan Road, Ahmedabad' },
+      ownerToken
+    );
+    assert.equal(saveAddr.status, 200);
+    assert.equal(saveAddr.data.restaurant_address, 'Sindhu Bhavan Road, Ahmedabad');
+    await api('PATCH', '/api/settings', { restaurant_address: 'Mayur Restaurant & Banquet, Ahmedabad, GJ' }, ownerToken);
+
     // 11. Clear table for next guest (ownerToken)
     const clr = await api('POST', '/api/tables/T08/clear', {}, ownerToken);
     assert.equal(clr.status, 200);

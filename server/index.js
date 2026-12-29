@@ -373,6 +373,7 @@ app.get('/api/settings', (req, res) => {
 app.patch('/api/settings', requireRole('owner'), (req, res) => {
   const allowed = [
     'restaurant_name',
+    'restaurant_address',
     'tagline',
     'currency',
     'tax_rate',
@@ -407,6 +408,18 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
         upsertSetting(key, String(Math.round(parsed)));
         continue;
       }
+      if (key === 'restaurant_lat' && String(body[key] ?? '').trim() !== '') {
+        const lat = Number(body[key]);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+          return res.status(400).json({ error: 'Invalid restaurant latitude (-90 to 90).' });
+        }
+      }
+      if (key === 'restaurant_lng' && String(body[key] ?? '').trim() !== '') {
+        const lng = Number(body[key]);
+        if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+          return res.status(400).json({ error: 'Invalid restaurant longitude (-180 to 180).' });
+        }
+      }
       upsertSetting(key, body[key]);
     }
   }
@@ -414,6 +427,118 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
   const { _auth_secret: _sec, ...ownerSettings } = updated;
   broadcast('settings_updated', getPublicSettings());
   res.json(ownerSettings);
+});
+
+const TRUSTED_MAP_HOSTS = new Set([
+  'maps.app.goo.gl',
+  'goo.gl',
+  'g.co',
+  'www.google.com',
+  'google.com',
+  'maps.google.com',
+  'www.bing.com',
+  'bing.com',
+  'binged.it',
+  'maps.apple.com',
+  'www.openstreetmap.org',
+  'openstreetmap.org',
+  'osm.org',
+]);
+
+function isTrustedMapUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && TRUSTED_MAP_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+app.post('/api/owner/resolve-location', requireRole('owner'), async (req, res) => {
+  const query = String(req.body?.input || '').trim();
+  if (!query) {
+    return res.status(400).json({ error: 'Enter a restaurant name, address, Google Maps link, or coordinates.' });
+  }
+
+  const { parseLocationInput } = await import('../src/utils/locationParser.mjs');
+
+  // 1. Direct parse from full Maps/Bing URL or plain coordinates
+  const direct = parseLocationInput(query);
+  if (direct) {
+    return res.json({ resolved: direct, results: [{ label: direct.label || `${direct.lat}, ${direct.lng}`, ...direct }] });
+  }
+
+  // 2. Reject untrusted non-map URLs cleanly (SSRF protection)
+  if (/^https?:\/\//i.test(query)) {
+    if (!isTrustedMapUrl(query)) {
+      return res.status(400).json({
+        error: 'Unsupported URL. Paste a Google Maps, Bing Maps, Apple Maps, or OpenStreetMap link, or type lat, lng.',
+      });
+    }
+    let currentUrl = query;
+    for (let hop = 0; hop < 4; hop += 1) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const resp = await fetch(currentUrl, { method: 'GET', redirect: 'manual', signal: ctrl.signal });
+        clearTimeout(timer);
+        const locHeader = resp.headers.get('location');
+        if (locHeader && resp.status >= 300 && resp.status < 400) {
+          const nextUrl = new URL(locHeader, currentUrl).toString();
+          const hit = parseLocationInput(nextUrl);
+          if (hit) {
+            return res.json({
+              resolved: hit,
+              results: [{ label: hit.label || `${hit.lat}, ${hit.lng}`, ...hit }],
+            });
+          }
+          if (!isTrustedMapUrl(nextUrl)) break;
+          currentUrl = nextUrl;
+        } else {
+          break;
+        }
+      } catch {
+        break;
+      }
+    }
+    return res.status(404).json({
+      error: 'Could not extract coordinates from that short link. Open it in browser and copy the URL containing @lat,lng, or search by name.',
+    });
+  }
+
+  // 3. Search address / restaurant name via OpenStreetMap Nominatim
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(query)}`;
+    const resp = await fetch(nomUrl, {
+      headers: { 'User-Agent': 'GustoSmartQR/1.0 (Restaurant Location Setup)' },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      return res.status(502).json({ error: 'Location search temporarily unavailable. Paste a Maps link or coordinates.' });
+    }
+    const data = await resp.json();
+    const results = (Array.isArray(data) ? data : [])
+      .map((item) => ({
+        label: String(item.display_name || query).slice(0, 140),
+        lat: Number(item.lat).toFixed(6),
+        lng: Number(item.lon).toFixed(6),
+      }))
+      .filter((r) => Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)));
+
+    if (results.length === 0) {
+      return res.status(404).json({
+        error: 'No place matched that search. Try adding city name or paste a Google Maps link / lat, lng.',
+      });
+    }
+    return res.json({ results });
+  } catch {
+    return res.status(502).json({
+      error: 'Location search could not connect. Paste a Google Maps link or enter lat, lng coordinates directly.',
+    });
+  }
 });
 
 // --- Menu Endpoints ---
