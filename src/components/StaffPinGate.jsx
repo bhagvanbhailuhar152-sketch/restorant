@@ -108,7 +108,9 @@ export default function StaffPinGate({ requiredRole = 'owner', navigate, childre
           {isOwnerGate ? 'Owner Dashboard Locked' : 'Kitchen Display Locked'}
         </h1>
         <p className="mt-1 text-xs text-slate-500">
-          Customers cannot access this screen. Enter staff PIN to continue.
+          {isOwnerGate
+            ? 'Customers & kitchen staff cannot open this screen. Enter Owner PIN to continue.'
+            : 'Customers cannot access this screen. Enter Kitchen PIN to continue.'}
         </p>
 
         <form onSubmit={handleUnlock} className="mt-5 space-y-4">

@@ -172,9 +172,10 @@ async function request(method, url, body) {
 
 export async function verifyStaffPin(role, pin) {
   const res = await request('POST', '/api/auth/verify', { role, pin });
-  if (res?.token && res?.role) {
-    setStaffSession(res.token, res.role);
+  if (!res?.token || !res?.role || res.role !== role) {
+    throw new Error(role === 'kitchen' ? 'Incorrect Kitchen PIN.' : 'Incorrect Owner PIN.');
   }
+  setStaffSession(res.token, res.role);
   return res;
 }
 

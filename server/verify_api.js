@@ -51,18 +51,29 @@ async function run() {
     const badAuth = await api('POST', '/api/auth/verify', { role: 'owner', pin: '9999' });
     assert.equal(badAuth.status, 401);
 
+    // Owner PIN ('1234') MUST NOT unlock Kitchen login, and Kitchen PIN ('0000') MUST NOT unlock Owner login
+    const ownerPinOnKitchen = await api('POST', '/api/auth/verify', { role: 'kitchen', pin: '1234' });
+    assert.equal(ownerPinOnKitchen.status, 401);
+    const kitchenPinOnOwner = await api('POST', '/api/auth/verify', { role: 'owner', pin: '0000' });
+    assert.equal(kitchenPinOnOwner.status, 401);
+
     // Kitchen PIN unlocks Kitchen, blocked from Owner
     const kitchenAuth = await api('POST', '/api/auth/verify', { role: 'kitchen', pin: '0000' });
     assert.equal(kitchenAuth.status, 200);
+    assert.equal(kitchenAuth.data.role, 'kitchen');
     const kitchenToken = kitchenAuth.data.token;
     assert.equal((await api('GET', '/api/orders?scope=kitchen', undefined, kitchenToken)).status, 200);
     assert.equal((await api('GET', '/api/owner/overview', undefined, kitchenToken)).status, 403);
 
-    // Owner PIN unlocks Owner & Kitchen
+    // Owner PIN unlocks Owner (ONLY when requested as owner)
     const ownerAuth = await api('POST', '/api/auth/verify', { role: 'owner', pin: '1234' });
     assert.equal(ownerAuth.status, 200);
+    assert.equal(ownerAuth.data.role, 'owner');
     const ownerToken = ownerAuth.data.token;
     assert.equal((await api('GET', '/api/owner/overview', undefined, ownerToken)).status, 200);
+
+    // Owner & Kitchen PIN collision rejected
+    assert.equal((await api('PATCH', '/api/settings', { kitchen_pin: '1234' }, ownerToken)).status, 400);
 
     // 1. Check tables & unique QR generation (public view hides active_session_id)
     const tablesRes = await api('GET', '/api/tables');

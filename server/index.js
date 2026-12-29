@@ -147,6 +147,7 @@ app.get('/api/stream', (req, res) => {
 app.post('/api/auth/verify', (req, res) => {
   const { role = 'owner', pin = '' } = req.body || {};
   const cleanPin = String(pin).trim();
+  const targetRole = String(role || '').trim().toLowerCase();
   const settings = getAllSettings();
   const ownerPin = String(settings.owner_pin || '1234');
   const kitchenPin = String(settings.kitchen_pin || '0000');
@@ -154,13 +155,19 @@ app.post('/api/auth/verify', (req, res) => {
   if (!cleanPin) {
     return res.status(401).json({ error: 'PIN is required.' });
   }
-  if (cleanPin === ownerPin) {
-    return res.json({ ok: true, role: 'owner', token: signStaffToken('owner') });
+  if (targetRole === 'kitchen') {
+    if (cleanPin === kitchenPin) {
+      return res.json({ ok: true, role: 'kitchen', token: signStaffToken('kitchen') });
+    }
+    return res.status(401).json({ error: 'Incorrect Kitchen PIN. Please enter the Kitchen Display PIN.' });
   }
-  if (role === 'kitchen' && cleanPin === kitchenPin) {
-    return res.json({ ok: true, role: 'kitchen', token: signStaffToken('kitchen') });
+  if (targetRole === 'owner') {
+    if (cleanPin === ownerPin) {
+      return res.json({ ok: true, role: 'owner', token: signStaffToken('owner') });
+    }
+    return res.status(401).json({ error: 'Incorrect Owner PIN. Please enter the Owner Dashboard PIN.' });
   }
-  return res.status(401).json({ error: 'Incorrect PIN. Please try again.' });
+  return res.status(400).json({ error: 'Invalid staff role specified.' });
 });
 
 app.get('/api/auth/check', (req, res) => {
@@ -395,6 +402,18 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
     'kitchen_pin',
   ];
   const body = req.body || {};
+  const existingSettings = getAllSettings();
+  const nextOwnerPin =
+    'owner_pin' in body ? String(body.owner_pin || '').trim() : String(existingSettings.owner_pin || '1234');
+  const nextKitchenPin =
+    'kitchen_pin' in body ? String(body.kitchen_pin || '').trim() : String(existingSettings.kitchen_pin || '0000');
+  if (nextOwnerPin.length < 4 || nextKitchenPin.length < 4) {
+    return res.status(400).json({ error: 'Owner PIN and Kitchen PIN must each be at least 4 characters.' });
+  }
+  if (nextOwnerPin === nextKitchenPin) {
+    return res.status(400).json({ error: 'Owner PIN and Kitchen PIN must be different for security.' });
+  }
+
   for (const key of allowed) {
     if (key in body) {
       if ((key === 'owner_pin' || key === 'kitchen_pin') && String(body[key] || '').trim().length < 4) {

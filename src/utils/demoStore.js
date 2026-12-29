@@ -407,17 +407,27 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
   // --- Auth ---
   if (pathname === '/api/auth/verify' && method === 'POST') {
     const pin = String(body.pin || '').trim();
-    const role = body.role || 'owner';
+    const role = String(body.role || 'owner').trim().toLowerCase();
     const ownerPin = String(st.settings.owner_pin || '1234');
     const kitchenPin = String(st.settings.kitchen_pin || '0000');
-    if (pin && pin === ownerPin) {
-      return { ok: true, role: 'owner', token: `static-owner-${ownerPin}` };
+    if (role === 'kitchen') {
+      if (pin && pin === kitchenPin) {
+        return { ok: true, role: 'kitchen', token: `static-kitchen-${kitchenPin}` };
+      }
+      const err = new Error('Incorrect Kitchen PIN. Please enter the Kitchen Display PIN.');
+      err.status = 401;
+      throw err;
     }
-    if (role === 'kitchen' && pin && pin === kitchenPin) {
-      return { ok: true, role: 'kitchen', token: `static-kitchen-${kitchenPin}` };
+    if (role === 'owner') {
+      if (pin && pin === ownerPin) {
+        return { ok: true, role: 'owner', token: `static-owner-${ownerPin}` };
+      }
+      const err = new Error('Incorrect Owner PIN. Please enter the Owner Dashboard PIN.');
+      err.status = 401;
+      throw err;
     }
-    const err = new Error('Incorrect PIN. Please try again.');
-    err.status = 401;
+    const err = new Error('Invalid staff role specified.');
+    err.status = 400;
     throw err;
   }
   if (pathname === '/api/auth/check' && method === 'GET') {
@@ -437,6 +447,20 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
   }
   if (pathname === '/api/settings' && method === 'PATCH') {
     assertRole('owner', headers, st);
+    const nextOwnerPin =
+      'owner_pin' in body ? String(body.owner_pin || '').trim() : String(st.settings.owner_pin || '1234');
+    const nextKitchenPin =
+      'kitchen_pin' in body ? String(body.kitchen_pin || '').trim() : String(st.settings.kitchen_pin || '0000');
+    if (nextOwnerPin.length < 4 || nextKitchenPin.length < 4) {
+      const err = new Error('Owner PIN and Kitchen PIN must each be at least 4 characters.');
+      err.status = 400;
+      throw err;
+    }
+    if (nextOwnerPin === nextKitchenPin) {
+      const err = new Error('Owner PIN and Kitchen PIN must be different for security.');
+      err.status = 400;
+      throw err;
+    }
     st.settings = { ...st.settings, ...body };
     saveState(st);
     emitStaticEvent('settings_updated', stripPrivateSettings(st.settings));
