@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const testDb = path.join(os.tmpdir(), `restaurant-test-${Date.now()}.db`);
@@ -74,6 +75,18 @@ async function run() {
 
     // Owner & Kitchen PIN collision rejected
     assert.equal((await api('PATCH', '/api/settings', { kitchen_pin: '1234' }, ownerToken)).status, 400);
+
+    // Private WhatsApp Auto-Send tokens must NEVER leak publicly
+    await api(
+      'PATCH',
+      '/api/settings',
+      { wa_meta_access_token: 'SECRET_META_TOKEN', wa_ultramsg_token: 'SECRET_ULTRA_TOKEN' },
+      ownerToken
+    );
+    const pubSettingsRes = await api('GET', '/api/settings');
+    assert.equal(pubSettingsRes.data.wa_meta_access_token, undefined);
+    assert.equal(pubSettingsRes.data.wa_ultramsg_token, undefined);
+    await api('PATCH', '/api/settings', { wa_meta_access_token: '', wa_ultramsg_token: '' }, ownerToken);
 
     // 1. Check tables & unique QR generation (public view hides active_session_id)
     const tablesRes = await api('GET', '/api/tables');
@@ -313,11 +326,95 @@ async function run() {
     const t8OwnerRow = ownerTablesBeforeConfirm.data.find((t) => t.code === 'T08');
     assert.equal(t8OwnerRow.hasPendingPay, true);
     assert.equal(t8OwnerRow.unpaidTotal, bill2Order.data.total_amount);
+
     // Owner confirming pending Bill #2 must NOT mark unpaid Bill #3 as paid
     assert.equal((await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken)).status, 200);
     const bill3AfterConfirm = await api('GET', '/api/tables/T08/state');
     assert.equal(bill3AfterConfirm.data.bill.paymentStatus, 'unpaid');
     assert.equal((await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken)).status, 200);
+
+    // 6c. Strict Auto-Send Rules: Cash payment MUST ONLY send customer E-Bill after Owner confirms;
+    // Online payment auto-sends directly via configured WhatsApp API webhook.
+    const webhookEvents = [];
+    const mockWebhookServer = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        try {
+          webhookEvents.push(JSON.parse(body));
+        } catch {
+          // ignore
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    await new Promise((resolve) => mockWebhookServer.listen(0, '127.0.0.1', resolve));
+    const hookPort = mockWebhookServer.address().port;
+    const hookUrl = `http://127.0.0.1:${hookPort}/wa-hook`;
+
+    try {
+      const enableHook = await api(
+        'PATCH',
+        '/api/settings',
+        { wa_provider: 'webhook', whatsapp_webhook_url: hookUrl },
+        ownerToken
+      );
+      assert.equal(enableHook.status, 200);
+
+      // Test API endpoint
+      const testWa = await api('POST', '/api/owner/test-whatsapp-api', {}, ownerToken);
+      assert.equal(testWa.status, 200);
+      assert.equal(testWa.data.status, 'auto_sent');
+      assert.ok(webhookEvents.some((e) => e.eventType === 'api_test'));
+
+      // Cash order on T08: customer choosing Cash MUST NOT dispatch customer E-Bill
+      const billCashOrder = await api('POST', '/api/orders', {
+        tableCode: 'T08',
+        customerId,
+        customerLocation: MAYUR_LOC,
+        items: [{ menuItemId: burger.id, quantity: 1 }],
+      });
+      assert.equal(billCashOrder.status, 201);
+      const countBeforeCashPay = webhookEvents.filter((e) => e.eventType === 'customer_bill').length;
+
+      const payCash3 = await api('POST', '/api/tables/T08/pay', { method: 'cash' });
+      assert.equal(payCash3.status, 200);
+      assert.equal(payCash3.data.customerBillStatus, 'awaiting_owner_cash_confirm');
+      assert.equal(webhookEvents.filter((e) => e.eventType === 'customer_bill').length, countBeforeCashPay);
+
+      // Only Owner confirming Cash triggers Auto-Send to customer phone
+      const ownerConfirmCash = await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
+      assert.equal(ownerConfirmCash.status, 200);
+      assert.equal(ownerConfirmCash.data.deliveryStatus, 'auto_sent');
+      const custBillsAfterConfirm = webhookEvents.filter((e) => e.eventType === 'customer_bill');
+      assert.equal(custBillsAfterConfirm.length, countBeforeCashPay + 1);
+      const latestHook = custBillsAfterConfirm[custBillsAfterConfirm.length - 1];
+      assert.equal(latestHook.toDigits, '919876543210');
+      assert.ok(latestHook.messageBody.includes('PAID'));
+
+      // Online payment auto-sends immediately without waiting
+      const bill4Online = await api('POST', '/api/orders', {
+        tableCode: 'T08',
+        customerId,
+        customerLocation: MAYUR_LOC,
+        items: [{ menuItemId: burger.id, quantity: 1 }],
+      });
+      assert.equal(bill4Online.status, 201);
+      const payOnline4 = await api('POST', '/api/tables/T08/pay', { method: 'online', ref: '9911' });
+      assert.equal(payOnline4.status, 200);
+      assert.equal(payOnline4.data.customerBillStatus, 'auto_sent');
+      assert.equal(
+        webhookEvents.filter((e) => e.eventType === 'customer_bill').length,
+        countBeforeCashPay + 2
+      );
+      await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
+    } finally {
+      mockWebhookServer.close();
+      await api('PATCH', '/api/settings', { wa_provider: 'none', whatsapp_webhook_url: '' }, ownerToken);
+    }
 
     // 7. Stock control toggle (ownerToken)
     const toggleOff = await api('PATCH', `/api/menu/${burger.id}`, { in_stock: 0 }, ownerToken);

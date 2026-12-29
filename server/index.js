@@ -13,6 +13,11 @@ const {
   getPublicSettings,
   upsertSetting,
 } = require('./db');
+const {
+  getEffectiveWaProvider,
+  isWaAutoConfigured,
+  dispatchWhatsAppAutoMessage,
+} = require('./whatsappGateway');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -245,32 +250,56 @@ async function logWhatsAppAlert({
   amountText = '',
   messageBody,
   whatsappUrl = '',
+  targetDigits = '',
+  skipAutoDispatch = false,
   extraWebhookPayload = {},
 }) {
   const settings = getAllSettings();
-  const webhookUrl = (settings.whatsapp_webhook_url || '').trim();
   let deliveryStatus = 'ready';
+  let deliveryDetail = '';
 
-  if (webhookUrl) {
-    try {
-      const resp = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+  const shouldDispatchDirectly =
+    eventType === 'customer_bill' || Boolean((settings.whatsapp_webhook_url || '').trim());
+
+  if (!skipAutoDispatch && shouldDispatchDirectly) {
+    const destDigits =
+      targetDigits ||
+      (eventType === 'customer_bill'
+        ? ''
+        : String(settings.owner_whatsapp || '').replace(/[^\d]/g, ''));
+
+    if (eventType === 'customer_bill') {
+      const dispatchRes = await dispatchWhatsAppAutoMessage({
+        toDigits: destDigits,
+        messageBody,
+        settings,
+        metadata: {
           eventType,
           title,
           subtitle,
           amountText,
-          messageBody,
           whatsappUrl,
-          ownerPhone: settings.owner_whatsapp,
           ...extraWebhookPayload,
-          timestamp: new Date().toISOString(),
-        }),
+        },
       });
-      deliveryStatus = resp.ok ? 'sent_webhook' : 'webhook_error';
-    } catch {
-      deliveryStatus = 'webhook_error';
+      deliveryStatus = dispatchRes.status;
+      deliveryDetail = dispatchRes.detail;
+    } else if ((settings.whatsapp_webhook_url || '').trim()) {
+      const dispatchRes = await dispatchWhatsAppAutoMessage({
+        toDigits: destDigits,
+        messageBody,
+        settings: { ...settings, wa_provider: 'webhook' },
+        metadata: {
+          eventType,
+          title,
+          subtitle,
+          amountText,
+          whatsappUrl,
+          ...extraWebhookPayload,
+        },
+      });
+      deliveryStatus = dispatchRes.status === 'auto_sent' ? 'sent_webhook' : 'webhook_error';
+      deliveryDetail = dispatchRes.detail;
     }
   }
 
@@ -282,6 +311,7 @@ async function logWhatsAppAlert({
     .run(eventType, title, subtitle, amountText, messageBody, whatsappUrl, deliveryStatus, now);
 
   const row = db.prepare('SELECT * FROM whatsapp_logs WHERE id = ?').get(info.lastInsertRowid);
+  row.delivery_detail = deliveryDetail;
   broadcast('whatsapp_alert', row);
   return row;
 }
@@ -491,6 +521,13 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
     'owner_qr_image',
     'google_review_url',
     'whatsapp_webhook_url',
+    'wa_provider',
+    'wa_meta_phone_number_id',
+    'wa_meta_access_token',
+    'wa_meta_template_name',
+    'wa_meta_template_lang',
+    'wa_ultramsg_instance_id',
+    'wa_ultramsg_token',
     'low_stock_threshold',
     'geofence_enabled',
     'geofence_radius_m',
@@ -1388,7 +1425,7 @@ app.post('/api/tables/:code/pay', async (req, res) => {
   await logWhatsAppAlert({
     eventType: 'payment',
     title: `${method === 'online' ? 'Online UPI Payment' : method === 'cash' ? 'Cash Payment' : 'Counter Pay'} · ${table.label}`,
-    subtitle: ref ? `Ref: ${ref}` : method === 'online' ? 'Awaiting owner verification' : 'Staff notified to collect',
+    subtitle: ref ? `Ref: ${ref}` : method === 'online' ? 'Awaiting owner verification' : 'Staff notified to collect cash (Owner confirms & sends bill)',
     amountText: formatMoney(totalBill, currency),
     messageBody: `💳 *Payment Update (${table.label})*\nMethod: ${method.toUpperCase()}\nAmount: ${formatMoney(totalBill, currency)}${ref ? `\nRef: ${ref}` : ''}`,
     whatsappUrl: buildWaLink(
@@ -1397,19 +1434,24 @@ app.post('/api/tables/:code/pay', async (req, res) => {
     ),
   });
 
-  if (billBundle.customer && billBundle.whatsappUrl) {
-    await logWhatsAppAlert({
+  // Strict rule: for Cash/Counter payment ONLY Owner can confirm & send bill to customer!
+  // For Online payment, automatically send direct E-Bill via configured WhatsApp API.
+  let customerBillLog = null;
+  if (method === 'online' && billBundle.customer && billBundle.whatsappUrl) {
+    customerBillLog = await logWhatsAppAlert({
       eventType: 'customer_bill',
       title: `Customer E-Bill · ${billBundle.customer.full_name} (${table.label})`,
-      subtitle: `WhatsApp ready → +${billBundle.customerWaDigits}`,
+      subtitle: `Online payment → +${billBundle.customerWaDigits}`,
       amountText: formatMoney(totalBill, currency),
       messageBody: billBundle.billText,
       whatsappUrl: billBundle.whatsappUrl,
+      targetDigits: billBundle.customerWaDigits,
       extraWebhookPayload: {
         recipientType: 'customer',
         customerName: billBundle.customer.full_name,
         customerPhone: billBundle.customerWaDigits,
         tableCode: code,
+        amountText: formatMoney(totalBill, currency),
       },
     });
   }
@@ -1420,7 +1462,7 @@ app.post('/api/tables/:code/pay', async (req, res) => {
     status: nextStatus,
     totalBill,
     nextSessionId: nextSession,
-    customerBillAvailable: Boolean(billBundle.whatsappUrl),
+    customerBillStatus: customerBillLog?.delivery_status || (method === 'online' ? 'no_customer_phone' : 'awaiting_owner_cash_confirm'),
   });
 });
 
@@ -1487,19 +1529,22 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     });
   }
 
+  let customerBillLog = null;
   if (billBundle?.customer && billBundle?.whatsappUrl) {
-    await logWhatsAppAlert({
+    customerBillLog = await logWhatsAppAlert({
       eventType: 'customer_bill',
       title: `Customer E-Bill · ${billBundle.customer.full_name} (${table.label})`,
       subtitle: `PAID → +${billBundle.customerWaDigits}`,
       amountText: formatMoney(totalPaid, currency),
       messageBody: billBundle.billText,
       whatsappUrl: billBundle.whatsappUrl,
+      targetDigits: billBundle.customerWaDigits,
       extraWebhookPayload: {
         recipientType: 'customer',
         customerName: billBundle.customer.full_name,
         customerPhone: billBundle.customerWaDigits,
         tableCode: code,
+        amountText: formatMoney(totalPaid, currency),
       },
     });
   }
@@ -1509,6 +1554,9 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     totalPaid,
     customerName: billBundle?.customer?.full_name || '',
     customerPhone: billBundle?.customer?.phone || '',
+    deliveryStatus: customerBillLog?.delivery_status || 'api_not_configured',
+    deliveryDetail: customerBillLog?.delivery_detail || '',
+    autoSendConfigured: isWaAutoConfigured(settings),
     customerBillText: billBundle?.billText || '',
     customerBillWhatsappUrl: billBundle?.whatsappUrl || '',
   });
@@ -1897,11 +1945,13 @@ app.post('/api/owner/customers/:id/send-bill', requireRole('owner'), async (req,
     amountText: formatMoney(billBundle.totalAmount, currency),
     messageBody: billBundle.billText,
     whatsappUrl: billBundle.whatsappUrl,
+    targetDigits: billBundle.customerWaDigits,
     extraWebhookPayload: {
       recipientType: 'customer',
       customerName: customer.full_name,
       customerPhone: billBundle.customerWaDigits,
       tableCode: customer.table_code,
+      amountText: formatMoney(billBundle.totalAmount, currency),
     },
   });
 
@@ -1913,8 +1963,38 @@ app.post('/api/owner/customers/:id/send-bill', requireRole('owner'), async (req,
     customerPhone: customer.phone,
     tableCode: customer.table_code,
     totalAmount: billBundle.totalAmount,
+    deliveryStatus: log?.delivery_status || 'api_not_configured',
+    deliveryDetail: log?.delivery_detail || '',
+    autoSendConfigured: isWaAutoConfigured(settings),
     billText: billBundle.billText,
     whatsappUrl: billBundle.whatsappUrl,
+  });
+});
+
+app.post('/api/owner/test-whatsapp-api', requireRole('owner'), async (req, res) => {
+  const settings = { ...getAllSettings(), ...(req.body?.overrides || {}) };
+  const targetDigits = String(settings.owner_whatsapp || '').replace(/[^\d]/g, '');
+  if (!targetDigits) {
+    return res.status(400).json({ error: 'Set Owner WhatsApp Number first to send a test message.' });
+  }
+  const result = await dispatchWhatsAppAutoMessage({
+    toDigits: targetDigits,
+    messageBody: `✅ Gusto Smart QR Auto-Send Test: WhatsApp API (${getEffectiveWaProvider(settings)}) is connected and working!`,
+    settings,
+    metadata: {
+      eventType: 'api_test',
+      recipientType: 'owner',
+      customerName: 'Owner Test',
+      tableCode: 'TEST',
+      amountText: 'OK',
+    },
+  });
+  const ok = result.status === 'auto_sent';
+  res.status(ok ? 200 : 400).json({
+    ok,
+    status: result.status,
+    provider: result.provider,
+    detail: result.detail,
   });
 });
 

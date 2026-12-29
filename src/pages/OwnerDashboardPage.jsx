@@ -99,6 +99,7 @@ export default function OwnerDashboardPage({ navigate }) {
   const [locationMatches, setLocationMatches] = useState([]);
   const [readyCustomerBill, setReadyCustomerBill] = useState(null);
   const [sendingBillId, setSendingBillId] = useState(null);
+  const [testingWaApi, setTestingWaApi] = useState(false);
   const [reviewQrTable, setReviewQrTable] = useState('GENERAL');
   const [copiedReviewUrl, setCopiedReviewUrl] = useState(false);
 
@@ -287,17 +288,23 @@ export default function OwnerDashboardPage({ navigate }) {
     try {
       const res = await apiPost(`/api/tables/${encodeURIComponent(code)}/confirm-payment`, {});
       await loadAll();
-      if (res?.customerBillWhatsappUrl) {
+      if (res?.customerPhone) {
         setReadyCustomerBill({
           tableCode: code,
           customerName: res.customerName || 'Guest',
           customerPhone: res.customerPhone || '',
           totalAmount: res.totalPaid || 0,
+          deliveryStatus: res.deliveryStatus || 'api_not_configured',
+          deliveryDetail: res.deliveryDetail || '',
+          autoSendConfigured: Boolean(res.autoSendConfigured),
           billText: res.customerBillText || '',
-          whatsappUrl: res.customerBillWhatsappUrl,
+          whatsappUrl: res.customerBillWhatsappUrl || '',
         });
-        showToast(`Payment confirmed! Sending WhatsApp bill to ${res.customerName || res.customerPhone}.`);
-        window.open(res.customerBillWhatsappUrl, '_blank', 'noopener,noreferrer');
+        if (res.deliveryStatus === 'auto_sent') {
+          showToast(`Payment confirmed! E-Bill auto-sent to ${res.customerName || res.customerPhone} ✓`);
+        } else {
+          showToast(`Payment confirmed for ${code}. Configure Auto-Send API in Settings for zero-click WhatsApp.`);
+        }
       } else {
         showToast(`Payment confirmed for ${code}`);
       }
@@ -317,17 +324,41 @@ export default function OwnerDashboardPage({ navigate }) {
         customerName: res.customerName || cust.full_name,
         customerPhone: res.customerPhone || cust.phone,
         totalAmount: res.totalAmount ?? cust.total_spent,
+        deliveryStatus: res.deliveryStatus || 'api_not_configured',
+        deliveryDetail: res.deliveryDetail || '',
+        autoSendConfigured: Boolean(res.autoSendConfigured),
         billText: res.billText || '',
-        whatsappUrl: res.whatsappUrl,
+        whatsappUrl: res.whatsappUrl || '',
       });
-      showToast(`WhatsApp bill ready for ${cust.full_name} (${formatWaPhoneDisplay(cust.phone)})`);
-      if (res?.whatsappUrl) {
-        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+      if (res.deliveryStatus === 'auto_sent') {
+        showToast(`E-Bill auto-sent to ${cust.full_name} (${formatWaPhoneDisplay(cust.phone)}) ✓`);
+      } else {
+        showToast(res.deliveryDetail || 'Auto-Send API not configured — check Payment QR & Settings.');
       }
     } catch (err) {
-      showToast(err.message || 'Could not build customer bill');
+      showToast(err.message || 'Could not send customer bill');
     } finally {
       setSendingBillId(null);
+    }
+  };
+
+  const handleTestWhatsAppApi = async () => {
+    if (testingWaApi) return;
+    setTestingWaApi(true);
+    try {
+      const payload = {
+        ...settingsForm,
+        geofence_radius_m: String(Math.max(10, Math.round(Number(settingsForm.geofence_radius_m) || 400))),
+      };
+      await apiPatch('/api/settings', payload);
+      settingsDirtyRef.current = false;
+      const testRes = await apiPost('/api/owner/test-whatsapp-api', {});
+      await loadAll();
+      showToast(`✅ ${testRes.detail || 'WhatsApp Auto-Send API test succeeded!'}`);
+    } catch (err) {
+      showToast(err.message || 'WhatsApp API test failed');
+    } finally {
+      setTestingWaApi(false);
     }
   };
 
@@ -596,52 +627,72 @@ export default function OwnerDashboardPage({ navigate }) {
         </div>
       </div>
 
-      {/* Instant Customer WhatsApp Bill Banner (after payment confirm or Send Bill click) */}
-      {readyCustomerBill && (
-        <div className="no-print mt-4 flex flex-col justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 shadow-sm sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-xs">
-              <MessageCircle className="h-5 w-5" />
+      {/* Customer Direct WhatsApp Auto-Send Status Banner */}
+      {readyCustomerBill && (() => {
+        const autoSent = readyCustomerBill.deliveryStatus === 'auto_sent';
+        return (
+          <div
+            className={`no-print mt-4 flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-sm sm:flex-row sm:items-center ${
+              autoSent ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                  autoSent ? 'bg-[#25D366]' : 'bg-amber-500'
+                }`}
+              >
+                <MessageCircle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className={`text-xs font-extrabold ${autoSent ? 'text-emerald-900' : 'text-amber-900'}`}>
+                  {autoSent
+                    ? `E-Bill Auto-Sent to ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)}) ✓`
+                    : `Bill Ready · ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)})`}
+                </div>
+                <div className={`mt-0.5 text-[11px] ${autoSent ? 'text-emerald-800' : 'text-amber-800'}`}>
+                  {autoSent
+                    ? `Table ${readyCustomerBill.tableCode} · Total ${formatMoney(readyCustomerBill.totalAmount, currency)} delivered directly via WhatsApp API.`
+                    : readyCustomerBill.deliveryDetail ||
+                      'Add Meta Cloud API / UltraMsg / Webhook in Settings for zero-click sending.'}
+                </div>
+              </div>
             </div>
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold text-emerald-900">
-                Customer Bill Ready · {readyCustomerBill.customerName} ({formatWaPhoneDisplay(readyCustomerBill.customerPhone)})
-              </div>
-              <div className="mt-0.5 text-[11px] text-emerald-800">
-                Table {readyCustomerBill.tableCode} · Total {formatMoney(readyCustomerBill.totalAmount, currency)} — Tap below to open directly on customer&apos;s WhatsApp.
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!autoSent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('settings');
+                    setReadyCustomerBill(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
+                >
+                  <Settings className="h-3.5 w-3.5" /> Setup Auto-Send API
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(readyCustomerBill.billText).catch(() => {});
+                  showToast('Customer E-Bill copied!');
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <Copy className="h-3.5 w-3.5" /> Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => setReadyCustomerBill(null)}
+                aria-label="Dismiss customer bill banner"
+                className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={readyCustomerBill.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#1EBE5D]"
-            >
-              <MessageCircle className="h-3.5 w-3.5" /> Send Bill on WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(readyCustomerBill.billText).catch(() => {});
-                showToast('Customer E-Bill copied!');
-              }}
-              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
-            >
-              <Copy className="h-3.5 w-3.5" /> Copy
-            </button>
-            <button
-              type="button"
-              onClick={() => setReadyCustomerBill(null)}
-              aria-label="Dismiss customer bill banner"
-              className="rounded-full border border-emerald-200 bg-white p-1.5 text-emerald-700 hover:bg-emerald-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Live Action Alerts: Waiter Calls + Payment Verification */}
       {(pendingWaiterCalls.length > 0 || pendingPaymentTables.length > 0) && (
@@ -947,7 +998,26 @@ export default function OwnerDashboardPage({ navigate }) {
                         <MessageCircle className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold text-slate-900">{log.title}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-extrabold text-slate-900">{log.title}</span>
+                          {log.event_type === 'customer_bill' && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
+                                log.delivery_status === 'auto_sent'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : log.delivery_status === 'api_error'
+                                  ? 'bg-red-100 text-red-700'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {log.delivery_status === 'auto_sent'
+                                ? 'Auto-Sent ✓'
+                                : log.delivery_status === 'api_error'
+                                ? 'API Error'
+                                : 'Setup API'}
+                            </span>
+                          )}
+                        </div>
                         <div className="truncate text-[11px] text-slate-500">{log.subtitle}</div>
                       </div>
                     </div>
@@ -1877,7 +1947,7 @@ export default function OwnerDashboardPage({ navigate }) {
                                       className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#1EBE5D] disabled:opacity-60"
                                     >
                                       <MessageCircle className="h-3 w-3" />
-                                      {sendingBillId === c.id ? 'Sending...' : 'Send Bill'}
+                                      {sendingBillId === c.id ? 'Sending...' : 'Auto-Send Bill'}
                                     </button>
                                   )}
                                   <a
@@ -2317,11 +2387,102 @@ export default function OwnerDashboardPage({ navigate }) {
               value={settingsForm.low_stock_threshold ?? ''}
               onChange={(v) => updateSettingField('low_stock_threshold', v)}
             />
-            <Field
-              label="WhatsApp Webhook URL (Optional auto-push endpoint)"
-              value={settingsForm.whatsapp_webhook_url ?? ''}
-              onChange={(v) => updateSettingField('whatsapp_webhook_url', v)}
-            />
+            {/* Direct Customer WhatsApp Auto-Send Gateway (Zero-Click Delivery) */}
+            <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
+                  <MessageCircle className="h-4 w-4 text-[#25D366]" />
+                  Direct WhatsApp Auto-Send API (Zero-Click)
+                </div>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                  {settingsForm.wa_provider && settingsForm.wa_provider !== 'none'
+                    ? settingsForm.wa_provider.toUpperCase()
+                    : 'Not Connected'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-600">
+                Connect UltraMsg, Meta WhatsApp Cloud API, or Webhook so customer bills deliver directly to WhatsApp without clicking Send (for Cash orders, only Owner confirms &amp; triggers delivery).
+              </p>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Auto-Send Provider
+                </label>
+                <select
+                  value={settingsForm.wa_provider || 'none'}
+                  onChange={(e) => updateSettingField('wa_provider', e.target.value)}
+                  className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="none">Disabled (Setup required for zero-click sending)</option>
+                  <option value="ultramsg">UltraMsg (WhatsApp QR Gateway)</option>
+                  <option value="meta_cloud">Meta WhatsApp Cloud API (Official Free Tier)</option>
+                  <option value="webhook">Custom Webhook (WATI / Interakt / n8n / Make)</option>
+                </select>
+              </div>
+
+              {settingsForm.wa_provider === 'ultramsg' && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <Field
+                    label="UltraMsg Instance ID"
+                    placeholder="e.g. instance12345"
+                    value={settingsForm.wa_ultramsg_instance_id ?? ''}
+                    onChange={(v) => updateSettingField('wa_ultramsg_instance_id', v)}
+                  />
+                  <Field
+                    label="UltraMsg Token"
+                    type="password"
+                    placeholder="UltraMsg API Token"
+                    value={settingsForm.wa_ultramsg_token ?? ''}
+                    onChange={(v) => updateSettingField('wa_ultramsg_token', v)}
+                  />
+                </div>
+              )}
+
+              {settingsForm.wa_provider === 'meta_cloud' && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <Field
+                      label="Meta Phone Number ID"
+                      placeholder="e.g. 123456789012345"
+                      value={settingsForm.wa_meta_phone_number_id ?? ''}
+                      onChange={(v) => updateSettingField('wa_meta_phone_number_id', v)}
+                    />
+                    <Field
+                      label="Meta Template Name (Optional)"
+                      placeholder="Leave blank for freeform bill text"
+                      value={settingsForm.wa_meta_template_name ?? ''}
+                      onChange={(v) => updateSettingField('wa_meta_template_name', v)}
+                    />
+                  </div>
+                  <Field
+                    label="Meta Cloud Access Token"
+                    type="password"
+                    placeholder="EAAG..."
+                    value={settingsForm.wa_meta_access_token ?? ''}
+                    onChange={(v) => updateSettingField('wa_meta_access_token', v)}
+                  />
+                </div>
+              )}
+
+              {(settingsForm.wa_provider === 'webhook' || !settingsForm.wa_provider || settingsForm.wa_provider === 'none') && (
+                <Field
+                  label="WhatsApp Webhook URL (WATI / Interakt / Zapier / n8n)"
+                  placeholder="https://..."
+                  value={settingsForm.whatsapp_webhook_url ?? ''}
+                  onChange={(v) => updateSettingField('whatsapp_webhook_url', v)}
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={handleTestWhatsAppApi}
+                disabled={testingWaApi}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-white py-2 text-xs font-extrabold text-emerald-700 shadow-xs hover:bg-emerald-100 disabled:opacity-60"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                {testingWaApi ? 'Testing Auto-Send...' : 'Save & Test Auto-Send to Owner WhatsApp'}
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
               <Field

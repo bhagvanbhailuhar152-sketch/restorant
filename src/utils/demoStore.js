@@ -177,6 +177,13 @@ function createInitialState() {
       owner_qr_image: '',
       google_review_url: 'https://www.google.com/maps',
       whatsapp_webhook_url: '',
+      wa_provider: 'none',
+      wa_meta_phone_number_id: '',
+      wa_meta_access_token: '',
+      wa_meta_template_name: '',
+      wa_meta_template_lang: 'en',
+      wa_ultramsg_instance_id: '',
+      wa_ultramsg_token: '',
       low_stock_threshold: '5',
       geofence_enabled: '1',
       geofence_radius_m: '400',
@@ -372,7 +379,20 @@ function computeSales(st) {
 }
 
 function stripPrivateSettings(settings = {}) {
-  const { owner_pin: _op, kitchen_pin: _kp, whatsapp_webhook_url: _wh, owner_whatsapp: _wa, ...pub } = settings;
+  const {
+    owner_pin: _op,
+    kitchen_pin: _kp,
+    whatsapp_webhook_url: _wh,
+    owner_whatsapp: _wa,
+    wa_provider: _wp,
+    wa_meta_phone_number_id: _mpid,
+    wa_meta_access_token: _mtok,
+    wa_meta_template_name: _mtn,
+    wa_meta_template_lang: _mtl,
+    wa_ultramsg_instance_id: _uid,
+    wa_ultramsg_token: _utok,
+    ...pub
+  } = settings;
   return pub;
 }
 
@@ -686,15 +706,75 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         id: st.seq.waId++,
         event_type: 'payment',
         title: `${payMethod === 'online' ? 'Online UPI Payment' : payMethod === 'cash' ? 'Cash Payment' : 'Counter Pay'} · ${table.label}`,
-        subtitle: ref ? `Ref: ${ref}` : payMethod === 'online' ? 'Awaiting verification' : 'Staff notified',
+        subtitle: ref ? `Ref: ${ref}` : payMethod === 'online' ? 'Awaiting verification' : 'Staff notified (Only Owner sends Cash bill)',
         amount_text: formatMoney(totalBill, st.settings.currency),
         message_body: `💳 Payment (${table.label}): ${payMethod.toUpperCase()} · ${formatMoney(totalBill, st.settings.currency)}`,
         delivery_status: 'ready',
         created_at: new Date().toISOString(),
       });
+
+      let customerBillStatus = payMethod === 'online' ? 'api_not_configured' : 'awaiting_owner_cash_confirm';
+      if (payMethod === 'online' && unpaid.length > 0) {
+        const custId = unpaid.find((o) => Number(o.customer_id) > 0)?.customer_id;
+        const cust =
+          (custId ? st.customers.find((c) => c.id === custId) : null) ||
+          st.customers.find((c) => c.table_code === code && c.session_id === unpaid[0].session_id);
+        if (cust?.phone) {
+          const itemMap = new Map();
+          unpaid.forEach((ord) =>
+            (ord.items || []).forEach((it) => {
+              const k = `${it.item_name}__${it.unit_price}`;
+              const cur = itemMap.get(k);
+              if (cur) {
+                cur.quantity += Number(it.quantity || 0);
+                cur.line_total += Number(it.line_total || 0);
+              } else {
+                itemMap.set(k, { item_name: it.item_name, quantity: Number(it.quantity || 0), line_total: Number(it.line_total || 0) });
+              }
+            })
+          );
+          const billText = buildCustomerBillText({
+            restaurantName: st.settings.restaurant_name,
+            restaurantAddress: st.settings.restaurant_address,
+            tableLabel: table.label,
+            customerName: cust.full_name,
+            customerPhone: cust.phone,
+            orderNumbers: unpaid.map((o) => `#${o.order_number}`),
+            items: Array.from(itemMap.values()),
+            subtotal: unpaid.reduce((s, o) => s + Number(o.subtotal || 0), 0),
+            taxRate: Number(st.settings.tax_rate || 5),
+            taxAmount: unpaid.reduce((s, o) => s + Number(o.tax_amount || 0), 0),
+            totalAmount: totalBill,
+            paymentStatus: nextStatus,
+            paymentMethod: payMethod,
+            currency: st.settings.currency || 'Rs',
+          });
+          st.whatsapp_logs.unshift({
+            id: st.seq.waId++,
+            event_type: 'customer_bill',
+            title: `Customer E-Bill · ${cust.full_name} (${table.label})`,
+            subtitle: `Online payment → +${normalizeCustomerWaDigits(cust.phone)}`,
+            amount_text: formatMoney(totalBill, st.settings.currency),
+            message_body: billText,
+            whatsapp_url: buildCustomerBillWaUrl(cust.phone, billText),
+            delivery_status: customerBillStatus,
+            created_at: new Date().toISOString(),
+          });
+        } else {
+          customerBillStatus = 'no_customer_phone';
+        }
+      }
+
       saveState(st);
       emitStaticEvent('payment_updated', { tableCode: code });
-      return { ok: true, method: payMethod, status: nextStatus, totalBill, nextSessionId: nextSession };
+      return {
+        ok: true,
+        method: payMethod,
+        status: nextStatus,
+        totalBill,
+        nextSessionId: nextSession,
+        customerBillStatus,
+      };
     }
 
     if (action === 'confirm-payment' && method === 'POST') {
@@ -782,6 +862,9 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         totalPaid,
         customerName: cust?.full_name || '',
         customerPhone: cust?.phone || '',
+        deliveryStatus: 'api_not_configured',
+        deliveryDetail: 'Static browser mode requires a live backend server for WhatsApp API auto-send.',
+        autoSendConfigured: false,
         customerBillText,
         customerBillWhatsappUrl,
       };
@@ -1332,15 +1415,35 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
         amount_text: formatMoney(totalAmount, st.settings.currency),
         message_body: billText,
         whatsapp_url: whatsappUrl,
-        delivery_status: 'ready',
+        delivery_status: 'api_not_configured',
         created_at: new Date().toISOString(),
       };
       st.whatsapp_logs.unshift(log);
       saveState(st);
       emitStaticEvent('whatsapp_alert', log);
-      return { ok: true, log, customerId: cust.id, customerName: cust.full_name, customerPhone: cust.phone, tableCode: cust.table_code, totalAmount, billText, whatsappUrl };
+      return {
+        ok: true,
+        log,
+        customerId: cust.id,
+        customerName: cust.full_name,
+        customerPhone: cust.phone,
+        tableCode: cust.table_code,
+        totalAmount,
+        deliveryStatus: 'api_not_configured',
+        deliveryDetail: 'Static browser mode requires a live backend server for WhatsApp API auto-send.',
+        autoSendConfigured: false,
+        billText,
+        whatsappUrl,
+      };
     }
     return { customerId: cust.id, customerName: cust.full_name, customerPhone: cust.phone, tableCode: cust.table_code, totalAmount, billText, whatsappUrl };
+  }
+
+  if (pathname === '/api/owner/test-whatsapp-api' && method === 'POST') {
+    assertRole('owner', headers, st);
+    const err = new Error('WhatsApp Auto-Send API requires a live backend server (Static browser mode cannot push external WhatsApp APIs).');
+    err.status = 400;
+    throw err;
   }
 
   if (pathname === '/api/owner/send-daily-report' && method === 'POST') {

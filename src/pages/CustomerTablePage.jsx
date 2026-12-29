@@ -32,11 +32,7 @@ import {
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
 import { formatDistance, getBrowserLocation, haversineMeters } from '../utils/geo';
 import { resolveGoogleReviewTarget } from '../utils/reviewUrl';
-import {
-  buildCustomerBillText,
-  buildCustomerBillWaUrl,
-  formatWaPhoneDisplay,
-} from '../utils/customerBill.mjs';
+import { formatWaPhoneDisplay } from '../utils/customerBill.mjs';
 import { playChime } from '../utils/sound';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -494,17 +490,19 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       await apiPost(`/api/tables/${encodeURIComponent(state.table.code)}/pay`, {
         method,
         ref,
+      }).then((payRes) => {
+        snapshot.billDeliveryStatus = payRes?.customerBillStatus || '';
       });
       setSettledReceipt(snapshot);
       setSelectedPayMethod(null);
       setPaymentRef('');
       await fetchState();
       if (method === 'online') {
-        showToast('Online payment submitted! Re-scan QR anytime for a fresh order.');
+        showToast('Online payment submitted! Direct WhatsApp E-Bill triggered.');
       } else if (method === 'cash') {
-        showToast('Cash payment requested! Waiter notified for your table.');
+        showToast('Cash payment requested! Waiter notified — Owner will confirm & send bill.');
       } else {
-        showToast('Counter payment selected! Please pay at reception.');
+        showToast('Counter payment selected! Owner will confirm & send bill at reception.');
       }
     } catch (e) {
       showToast(e.message || 'Payment update failed');
@@ -1405,41 +1403,38 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                     </div>
                   )}
 
-                  {/* Customer Direct WhatsApp E-Bill Button (pre-targeted to guest's check-in mobile number) */}
+                  {/* Automatic Direct WhatsApp E-Bill Delivery Status (no manual Send button) */}
                   {(() => {
-                    const custName =
-                      displayBill.customerName || checkedInSession?.fullName || '';
                     const custPhone =
                       displayBill.customerPhone || checkedInSession?.phone || '';
-                    if (!custPhone) return null;
-                    const eBillText = buildCustomerBillText({
-                      restaurantName: settings.restaurant_name,
-                      restaurantAddress: settings.restaurant_address,
-                      tableLabel: state.table.label,
-                      customerName: custName,
-                      customerPhone: custPhone,
-                      orderNumbers: displayBill.orderNumbers || [],
-                      items: displayBill.items || [],
-                      subtotal: displayBill.subtotal || 0,
-                      taxRate: displayBill.taxRate || Number(settings.tax_rate || 5),
-                      taxAmount: displayBill.taxAmount || 0,
-                      totalAmount: displayBill.totalAmount || 0,
-                      paymentStatus: displayBill.paymentStatus,
-                      paymentMethod: displayBill.paymentMethod,
-                      currency,
-                    });
-                    const custWaHref = buildCustomerBillWaUrl(custPhone, eBillText);
-                    if (!custWaHref) return null;
+                    if (!custPhone || displayBill.paymentStatus === 'unpaid') return null;
+                    const phoneDisplay = formatWaPhoneDisplay(custPhone);
+                    const isCashOrCounter =
+                      displayBill.paymentStatus === 'requested_cash' ||
+                      displayBill.paymentMethod === 'cash' ||
+                      displayBill.paymentMethod === 'counter';
+                    if (isCashOrCounter && !displayBill.allPaid) {
+                      return (
+                        <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] font-semibold text-amber-900">
+                          <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                          <span>
+                            Cash / Counter selected — Only Owner can confirm cash and send the E-Bill to{' '}
+                            <span className="font-extrabold">{phoneDisplay}</span>.
+                          </span>
+                        </div>
+                      );
+                    }
                     return (
-                      <a
-                        href={custWaHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#1EBE5D]"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        Get Bill on WhatsApp ({formatWaPhoneDisplay(custPhone)})
-                      </a>
+                      <div className="mt-4 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[11px] font-semibold text-emerald-800">
+                        <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                        <span>
+                          Direct E-Bill{' '}
+                          {displayBill.billDeliveryStatus === 'auto_sent' || displayBill.allPaid
+                            ? `sent automatically to your WhatsApp (${phoneDisplay}) ✓`
+                            : `queued for your WhatsApp (${phoneDisplay})`}
+                          .
+                        </span>
+                      </div>
                     );
                   })()}
                 </div>

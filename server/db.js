@@ -185,6 +185,13 @@ function seedIfEmpty() {
     owner_qr_image: '',
     google_review_url: 'https://www.google.com/maps',
     whatsapp_webhook_url: '',
+    wa_provider: 'none',
+    wa_meta_phone_number_id: '',
+    wa_meta_access_token: '',
+    wa_meta_template_name: '',
+    wa_meta_template_lang: 'en',
+    wa_ultramsg_instance_id: '',
+    wa_ultramsg_token: '',
     low_stock_threshold: '5',
     geofence_enabled: '1',
     geofence_radius_m: '400',
@@ -394,6 +401,13 @@ function getPublicSettings() {
     _auth_secret: _sec,
     whatsapp_webhook_url: _wh,
     owner_whatsapp: _wa,
+    wa_provider: _wp,
+    wa_meta_phone_number_id: _mpid,
+    wa_meta_access_token: _mtok,
+    wa_meta_template_name: _mtn,
+    wa_meta_template_lang: _mtl,
+    wa_ultramsg_instance_id: _uid,
+    wa_ultramsg_token: _utok,
     ...pub
   } = all;
   return pub;
