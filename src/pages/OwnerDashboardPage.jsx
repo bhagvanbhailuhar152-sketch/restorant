@@ -632,64 +632,83 @@ export default function OwnerDashboardPage({ navigate }) {
         const autoSent = readyCustomerBill.deliveryStatus === 'auto_sent';
         return (
           <div
-            className={`no-print mt-4 flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-sm sm:flex-row sm:items-center ${
+            className={`no-print mt-4 rounded-2xl border p-4 shadow-sm ${
               autoSent ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'
             }`}
           >
-            <div className="flex items-start gap-3">
-              <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
-                  autoSent ? 'bg-[#25D366]' : 'bg-amber-500'
-                }`}
-              >
-                <MessageCircle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className={`text-xs font-extrabold ${autoSent ? 'text-emerald-900' : 'text-amber-900'}`}>
-                  {autoSent
-                    ? `E-Bill Auto-Sent to ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)}) ✓`
-                    : `Bill Ready · ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)})`}
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                    autoSent ? 'bg-[#25D366]' : 'bg-amber-500'
+                  }`}
+                >
+                  <MessageCircle className="h-5 w-5" />
                 </div>
-                <div className={`mt-0.5 text-[11px] ${autoSent ? 'text-emerald-800' : 'text-amber-800'}`}>
-                  {autoSent
-                    ? `Table ${readyCustomerBill.tableCode} · Total ${formatMoney(readyCustomerBill.totalAmount, currency)} delivered directly via WhatsApp API.`
-                    : readyCustomerBill.deliveryDetail ||
-                      'Add Meta Cloud API / UltraMsg / Webhook in Settings for zero-click sending.'}
+                <div className="min-w-0">
+                  <div className={`text-xs font-extrabold ${autoSent ? 'text-emerald-900' : 'text-amber-900'}`}>
+                    {autoSent
+                      ? `E-Bill Auto-Sent to ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)}) ✓`
+                      : `Bill Ready · ${readyCustomerBill.customerName} (${formatWaPhoneDisplay(readyCustomerBill.customerPhone)})`}
+                  </div>
+                  <div className={`mt-0.5 text-[11px] ${autoSent ? 'text-emerald-800' : 'text-amber-800'}`}>
+                    {autoSent
+                      ? `Table ${readyCustomerBill.tableCode} · Total ${formatMoney(readyCustomerBill.totalAmount, currency)} delivered directly via WhatsApp API.`
+                      : readyCustomerBill.deliveryDetail ||
+                        'Add Meta Cloud API / UltraMsg / Webhook in Settings for zero-click sending.'}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {!autoSent && (
+              <div className="flex flex-wrap items-center gap-2">
+                {!autoSent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('settings');
+                      setReadyCustomerBill(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
+                  >
+                    <Settings className="h-3.5 w-3.5" /> Setup Auto-Send API
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReadyCustomerBill((prev) =>
+                      prev ? { ...prev, showPreview: !prev.showPreview } : prev
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {readyCustomerBill.showPreview ? 'Hide Receipt' : 'View E-Receipt'}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setTab('settings');
-                    setReadyCustomerBill(null);
+                    navigator.clipboard?.writeText(readyCustomerBill.billText).catch(() => {});
+                    showToast('Customer E-Bill copied!');
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
                 >
-                  <Settings className="h-3.5 w-3.5" /> Setup Auto-Send API
+                  <Copy className="h-3.5 w-3.5" /> Copy
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(readyCustomerBill.billText).catch(() => {});
-                  showToast('Customer E-Bill copied!');
-                }}
-                className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
-              >
-                <Copy className="h-3.5 w-3.5" /> Copy
-              </button>
-              <button
-                type="button"
-                onClick={() => setReadyCustomerBill(null)}
-                aria-label="Dismiss customer bill banner"
-                className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setReadyCustomerBill(null)}
+                  aria-label="Dismiss customer bill banner"
+                  className="rounded-full border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
+            {readyCustomerBill.showPreview && readyCustomerBill.billText && (
+              <pre className="mt-3 max-h-80 overflow-auto rounded-xl border border-slate-200 bg-white p-3.5 font-mono text-[11px] leading-relaxed text-slate-900 shadow-inner">
+                {readyCustomerBill.billText}
+              </pre>
+            )}
           </div>
         );
       })()}

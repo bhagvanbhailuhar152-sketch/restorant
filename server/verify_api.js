@@ -393,7 +393,31 @@ async function run() {
       assert.equal(custBillsAfterConfirm.length, countBeforeCashPay + 1);
       const latestHook = custBillsAfterConfirm[custBillsAfterConfirm.length - 1];
       assert.equal(latestHook.toDigits, '919876543210');
-      assert.ok(latestHook.messageBody.includes('PAID'));
+      for (const expectedPart of [
+        'CUSTOMER E-RECEIPT',
+        'Bill No.',
+        'Guest Name',
+        'Karan Shah',
+        '+91 9876543210',
+        'Table No.',
+        '08',
+        'ORDER DETAILS',
+        '1 × Beef Burger',
+        'Subtotal',
+        'Tax (5%, rounded)',
+        'GRAND TOTAL',
+        'Payment Method',
+        'CASH',
+        'Payment Status',
+        '✅ PAID',
+        'Thank you for dining',
+        'welcoming you again.',
+      ]) {
+        assert.ok(
+          latestHook.messageBody.includes(expectedPart),
+          `Expected receipt to include "${expectedPart}"`
+        );
+      }
 
       // Online payment auto-sends immediately without waiting
       const bill4Online = await api('POST', '/api/orders', {
