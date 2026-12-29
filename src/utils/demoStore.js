@@ -783,7 +783,7 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     const geofenceOn = st.settings.geofence_enabled !== '0';
     const restLat = Number(st.settings.restaurant_lat);
     const restLng = Number(st.settings.restaurant_lng);
-    const maxRadius = Math.max(50, Number(st.settings.geofence_radius_m || 400));
+    const maxRadius = Math.max(10, Number(st.settings.geofence_radius_m || 400));
     if (
       geofenceOn &&
       Number.isFinite(restLat) &&

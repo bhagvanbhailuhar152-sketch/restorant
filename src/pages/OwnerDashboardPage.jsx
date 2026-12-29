@@ -79,7 +79,13 @@ export default function OwnerDashboardPage({ navigate }) {
   const [customerTableFilter, setCustomerTableFilter] = useState('ALL');
   const [customerPeriodDays, setCustomerPeriodDays] = useState('180');
   const archiveSyncedRef = useRef(false);
+  const settingsDirtyRef = useRef(false);
   const [settingsForm, setSettingsForm] = useState({});
+
+  const updateSettingField = (key, value) => {
+    settingsDirtyRef.current = true;
+    setSettingsForm((s) => ({ ...s, [key]: value }));
+  };
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [copiedReport, setCopiedReport] = useState(false);
@@ -127,7 +133,9 @@ export default function OwnerDashboardPage({ navigate }) {
       setMenu(mn);
       setTables(tb);
       setOrders(ords);
-      setSettingsForm(ov.settings || {});
+      if (!settingsDirtyRef.current) {
+        setSettingsForm(ov.settings || {});
+      }
 
       // Keep 6-month (180-day) Owner-device backup archive & auto-restore missing rows if server restarted
       let nextCustomers = Array.isArray(custs) ? custs : [];
@@ -290,10 +298,53 @@ export default function OwnerDashboardPage({ navigate }) {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
-    setConfiguredApiBase(apiBaseInput);
-    await apiPatch('/api/settings', settingsForm);
-    await loadAll();
-    showToast('Settings saved live!');
+    try {
+      setConfiguredApiBase(apiBaseInput);
+      const rawRadius = Number(settingsForm.geofence_radius_m);
+      const cleanRadius =
+        Number.isFinite(rawRadius) && rawRadius >= 10
+          ? String(Math.round(rawRadius))
+          : '400';
+      const payload = {
+        ...settingsForm,
+        geofence_radius_m: cleanRadius,
+        restaurant_lat: String(settingsForm.restaurant_lat ?? '').trim(),
+        restaurant_lng: String(settingsForm.restaurant_lng ?? '').trim(),
+      };
+      await apiPatch('/api/settings', payload);
+      settingsDirtyRef.current = false;
+      await loadAll();
+      showToast(`Settings saved live! Range: ${cleanRadius}m`);
+    } catch (err) {
+      showToast(err.message || 'Could not save settings');
+    }
+  };
+
+  const handleSaveGeofence = async () => {
+    try {
+      const rawRadius = Number(settingsForm.geofence_radius_m);
+      if (!Number.isFinite(rawRadius) || rawRadius < 10) {
+        showToast('Please enter a valid range of at least 10 meters.');
+        return;
+      }
+      const cleanRadius = String(Math.round(rawRadius));
+      const payload = {
+        geofence_enabled: settingsForm.geofence_enabled !== '0' ? '1' : '0',
+        geofence_radius_m: cleanRadius,
+        restaurant_lat: String(settingsForm.restaurant_lat ?? '').trim(),
+        restaurant_lng: String(settingsForm.restaurant_lng ?? '').trim(),
+      };
+      await apiPatch('/api/settings', payload);
+      settingsDirtyRef.current = false;
+      await loadAll();
+      showToast(
+        payload.geofence_enabled === '1'
+          ? `Order range updated to ${cleanRadius}m!`
+          : 'Range lock disabled!'
+      );
+    } catch (err) {
+      showToast(err.message || 'Could not update range');
+    }
   };
 
   const handleSetCurrentLocation = async () => {
@@ -301,10 +352,13 @@ export default function OwnerDashboardPage({ navigate }) {
     setCapturingGps(true);
     try {
       const loc = await getBrowserLocation();
+      const rawRadius = Number(settingsForm.geofence_radius_m);
+      const cleanRadius =
+        Number.isFinite(rawRadius) && rawRadius >= 10 ? String(Math.round(rawRadius)) : '400';
       const next = {
         ...settingsForm,
         geofence_enabled: '1',
-        geofence_radius_m: settingsForm.geofence_radius_m || '400',
+        geofence_radius_m: cleanRadius,
         restaurant_lat: String(loc.lat.toFixed(6)),
         restaurant_lng: String(loc.lng.toFixed(6)),
       };
@@ -315,6 +369,7 @@ export default function OwnerDashboardPage({ navigate }) {
         restaurant_lat: next.restaurant_lat,
         restaurant_lng: next.restaurant_lng,
       });
+      settingsDirtyRef.current = false;
       await loadAll();
       showToast(`Restaurant GPS set! Orders locked within ${next.geofence_radius_m}m.`);
     } catch (err) {
@@ -1761,20 +1816,20 @@ export default function OwnerDashboardPage({ navigate }) {
 
             <Field
               label="Restaurant Name"
-              value={settingsForm.restaurant_name || ''}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_name: v }))}
+              value={settingsForm.restaurant_name ?? ''}
+              onChange={(v) => updateSettingField('restaurant_name', v)}
             />
             <Field
               label="Tagline"
-              value={settingsForm.tagline || ''}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, tagline: v }))}
+              value={settingsForm.tagline ?? ''}
+              onChange={(v) => updateSettingField('tagline', v)}
             />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">Currency</label>
                 <select
                   value={settingsForm.currency || 'Rs'}
-                  onChange={(e) => setSettingsForm((s) => ({ ...s, currency: e.target.value }))}
+                  onChange={(e) => updateSettingField('currency', e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:outline-none"
                 >
                   <option value="Rs">Rs</option>
@@ -1784,35 +1839,39 @@ export default function OwnerDashboardPage({ navigate }) {
               <Field
                 label="Tax / GST (%)"
                 type="number"
-                value={settingsForm.tax_rate || '5'}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, tax_rate: v }))}
+                min={0}
+                placeholder="5"
+                value={settingsForm.tax_rate ?? ''}
+                onChange={(v) => updateSettingField('tax_rate', v)}
               />
               <Field
                 label="Staff On Shift"
                 type="number"
-                value={settingsForm.staff_on_shift || '12'}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, staff_on_shift: v }))}
+                min={0}
+                placeholder="12"
+                value={settingsForm.staff_on_shift ?? ''}
+                onChange={(v) => updateSettingField('staff_on_shift', v)}
               />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 label="Guest WiFi Network"
-                value={settingsForm.wifi_ssid || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, wifi_ssid: v }))}
+                value={settingsForm.wifi_ssid ?? ''}
+                onChange={(v) => updateSettingField('wifi_ssid', v)}
               />
               <Field
                 label="Guest WiFi Password"
-                value={settingsForm.wifi_password || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, wifi_password: v }))}
+                value={settingsForm.wifi_password ?? ''}
+                onChange={(v) => updateSettingField('wifi_password', v)}
               />
             </div>
 
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
               <Field
                 label="Google Review Link (e.g. https://g.page/r/YOUR_ID/review)"
-                value={settingsForm.google_review_url || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, google_review_url: v }))}
+                value={settingsForm.google_review_url ?? ''}
+                onChange={(v) => updateSettingField('google_review_url', v)}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span
@@ -1849,20 +1908,18 @@ export default function OwnerDashboardPage({ navigate }) {
               </div>
             </div>
 
-            {/* 400m Geofencing Location Lock */}
+            {/* Order Range Lock (Geofencing) */}
             <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-blue-700">
                   <MapPin className="h-4 w-4" />
-                  400m Order Range Lock (Geofencing)
+                  {settingsForm.geofence_radius_m || '400'}m Order Range Lock (Geofencing)
                 </div>
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-800">
                   <input
                     type="checkbox"
                     checked={settingsForm.geofence_enabled !== '0'}
-                    onChange={(e) =>
-                      setSettingsForm((s) => ({ ...s, geofence_enabled: e.target.checked ? '1' : '0' }))
-                    }
+                    onChange={(e) => updateSettingField('geofence_enabled', e.target.checked ? '1' : '0')}
                     className="accent-blue-600"
                   />
                   Enforce Range
@@ -1879,20 +1936,55 @@ export default function OwnerDashboardPage({ navigate }) {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Field
                   label="Latitude"
-                  value={settingsForm.restaurant_lat || ''}
-                  onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_lat: v }))}
+                  value={settingsForm.restaurant_lat ?? ''}
+                  onChange={(v) => updateSettingField('restaurant_lat', v)}
+                  placeholder="23.083374"
                 />
                 <Field
                   label="Longitude"
-                  value={settingsForm.restaurant_lng || ''}
-                  onChange={(v) => setSettingsForm((s) => ({ ...s, restaurant_lng: v }))}
+                  value={settingsForm.restaurant_lng ?? ''}
+                  onChange={(v) => updateSettingField('restaurant_lng', v)}
+                  placeholder="72.657089"
                 />
                 <Field
                   label="Radius (meters)"
                   type="number"
-                  value={settingsForm.geofence_radius_m || '400'}
-                  onChange={(v) => setSettingsForm((s) => ({ ...s, geofence_radius_m: v }))}
+                  min={10}
+                  max={50000}
+                  step={10}
+                  placeholder="400"
+                  value={settingsForm.geofence_radius_m ?? ''}
+                  onChange={(v) => updateSettingField('geofence_radius_m', v)}
                 />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600">Quick range:</span>
+                  {['100', '200', '400', '1000'].map((preset) => {
+                    const active = String(settingsForm.geofence_radius_m || '') === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => updateSettingField('geofence_radius_m', preset)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                          active
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-blue-200 bg-white text-blue-700 hover:bg-blue-50'
+                        }`}
+                      >
+                        {preset === '1000' ? '1km' : `${preset}m`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveGeofence}
+                  className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-slate-800"
+                >
+                  Save Range
+                </button>
               </div>
             </div>
 
@@ -1911,13 +2003,13 @@ export default function OwnerDashboardPage({ navigate }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 label="Owner UPI ID (for dynamic bill QR)"
-                value={settingsForm.owner_upi_id || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_upi_id: v }))}
+                value={settingsForm.owner_upi_id ?? ''}
+                onChange={(v) => updateSettingField('owner_upi_id', v)}
               />
               <Field
                 label="UPI Payee Name"
-                value={settingsForm.owner_upi_name || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_upi_name: v }))}
+                value={settingsForm.owner_upi_name ?? ''}
+                onChange={(v) => updateSettingField('owner_upi_name', v)}
               />
             </div>
 
@@ -1958,31 +2050,33 @@ export default function OwnerDashboardPage({ navigate }) {
 
             <Field
               label="Owner WhatsApp Number (with country code, e.g. +918160987756)"
-              value={settingsForm.owner_whatsapp || ''}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, owner_whatsapp: v }))}
+              value={settingsForm.owner_whatsapp ?? ''}
+              onChange={(v) => updateSettingField('owner_whatsapp', v)}
             />
             <Field
               label="Low Stock Alert Threshold (portions)"
               type="number"
-              value={settingsForm.low_stock_threshold || '5'}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, low_stock_threshold: v }))}
+              min={1}
+              placeholder="5"
+              value={settingsForm.low_stock_threshold ?? ''}
+              onChange={(v) => updateSettingField('low_stock_threshold', v)}
             />
             <Field
               label="WhatsApp Webhook URL (Optional auto-push endpoint)"
-              value={settingsForm.whatsapp_webhook_url || ''}
-              onChange={(v) => setSettingsForm((s) => ({ ...s, whatsapp_webhook_url: v }))}
+              value={settingsForm.whatsapp_webhook_url ?? ''}
+              onChange={(v) => updateSettingField('whatsapp_webhook_url', v)}
             />
 
             <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
               <Field
                 label="Owner Dashboard PIN (4+ digits)"
-                value={settingsForm.owner_pin || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, owner_pin: v }))}
+                value={settingsForm.owner_pin ?? ''}
+                onChange={(v) => updateSettingField('owner_pin', v)}
               />
               <Field
                 label="Kitchen Display PIN (4+ digits)"
-                value={settingsForm.kitchen_pin || ''}
-                onChange={(v) => setSettingsForm((s) => ({ ...s, kitchen_pin: v }))}
+                value={settingsForm.kitchen_pin ?? ''}
+                onChange={(v) => updateSettingField('kitchen_pin', v)}
               />
             </div>
 
@@ -2288,13 +2382,17 @@ export default function OwnerDashboardPage({ navigate }) {
   );
 }
 
-function Field({ label, value, onChange, type = 'text' }) {
+function Field({ label, value, onChange, type = 'text', placeholder = '', min, max, step }) {
   return (
     <div>
       <label className="mb-1 block text-xs font-semibold text-slate-600">{label}</label>
       <input
         type={type}
         value={value}
+        min={min}
+        max={max}
+        step={step}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
       />

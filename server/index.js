@@ -399,6 +399,14 @@ app.patch('/api/settings', requireRole('owner'), (req, res) => {
       if ((key === 'owner_pin' || key === 'kitchen_pin') && String(body[key] || '').trim().length < 4) {
         return res.status(400).json({ error: `${key} must be at least 4 characters.` });
       }
+      if (key === 'geofence_radius_m') {
+        const parsed = Number(body[key]);
+        if (!Number.isFinite(parsed) || parsed < 10) {
+          return res.status(400).json({ error: 'geofence_radius_m must be at least 10 meters.' });
+        }
+        upsertSetting(key, String(Math.round(parsed)));
+        continue;
+      }
       upsertSetting(key, body[key]);
     }
   }
@@ -853,7 +861,7 @@ app.post('/api/orders', async (req, res) => {
   const geofenceOn = settings.geofence_enabled !== '0';
   const restLat = Number(settings.restaurant_lat);
   const restLng = Number(settings.restaurant_lng);
-  const maxRadius = Math.max(50, Number(settings.geofence_radius_m || 400));
+  const maxRadius = Math.max(10, Number(settings.geofence_radius_m || 400));
 
   if (geofenceOn && Number.isFinite(restLat) && Number.isFinite(restLng) && settings.restaurant_lat !== '' && settings.restaurant_lng !== '') {
     const custLat = Number(customerLocation?.lat);

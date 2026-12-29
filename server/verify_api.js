@@ -419,6 +419,35 @@ async function run() {
     });
     assert.equal(nearOrder.status, 201);
 
+    // 10b. Verify Owner can edit geofence range (tighten to 50m -> blocks 125m; reject <10m; expand to 750m -> allows 125m; restore 400m)
+    const badRange = await api('PATCH', '/api/settings', { geofence_radius_m: '5' }, ownerToken);
+    assert.equal(badRange.status, 400);
+
+    const tightRange = await api('PATCH', '/api/settings', { geofence_radius_m: '50' }, ownerToken);
+    assert.equal(tightRange.status, 200);
+    assert.equal(tightRange.data.geofence_radius_m, '50');
+    const blockedBy50 = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerLocation: { lat: 23.0845, lng: 72.6571 },
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(blockedBy50.status, 403);
+    assert.equal(blockedBy50.data.code, 'OUT_OF_RANGE');
+
+    const wideRange = await api('PATCH', '/api/settings', { geofence_radius_m: '750' }, ownerToken);
+    assert.equal(wideRange.status, 200);
+    assert.equal(wideRange.data.geofence_radius_m, '750');
+    const allowedAt750 = await api('POST', '/api/orders', {
+      tableCode: 'T08',
+      customerLocation: { lat: 23.0845, lng: 72.6571 },
+      items: [{ menuItemId: burger.id, quantity: 1 }],
+    });
+    assert.equal(allowedAt750.status, 201);
+
+    const resetRange = await api('PATCH', '/api/settings', { geofence_radius_m: '400' }, ownerToken);
+    assert.equal(resetRange.status, 200);
+    assert.equal(resetRange.data.geofence_radius_m, '400');
+
     // 11. Clear table for next guest (ownerToken)
     const clr = await api('POST', '/api/tables/T08/clear', {}, ownerToken);
     assert.equal(clr.status, 200);

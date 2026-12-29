@@ -267,7 +267,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
     settings.restaurant_lng !== '' &&
     Number.isFinite(Number(settings.restaurant_lat)) &&
     Number.isFinite(Number(settings.restaurant_lng));
-  const maxRangeMeters = Math.max(50, Number(settings.geofence_radius_m || 400));
+  const maxRangeMeters = Math.max(10, Number(settings.geofence_radius_m || 400));
 
   const checkCustomerRange = useCallback(async () => {
     if (!geofenceActive) return null;
@@ -299,6 +299,31 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       checkCustomerRange();
     }
   }, [geofenceActive, geoState.status, checkCustomerRange]);
+
+  // Re-evaluate cached GPS status immediately if Owner updates restaurant range or coordinates
+  useEffect(() => {
+    if (!geofenceActive || !geoState.loc) return;
+    const dist = Math.round(
+      haversineMeters(
+        Number(settings.restaurant_lat),
+        Number(settings.restaurant_lng),
+        geoState.loc.lat,
+        geoState.loc.lng
+      )
+    );
+    setGeoState((prev) => {
+      if (!prev.loc) return prev;
+      if (dist > maxRangeMeters) {
+        return {
+          ...prev,
+          status: 'out_of_range',
+          distanceMeters: dist,
+          error: `You are ${formatDistance(dist)} away. Orders are allowed only within ${maxRangeMeters}m.`,
+        };
+      }
+      return { ...prev, status: 'ok', distanceMeters: dist, error: '' };
+    });
+  }, [geofenceActive, geoState.loc, settings.restaurant_lat, settings.restaurant_lng, maxRangeMeters]);
 
   const categories = useMemo(() => {
     const cats = new Set(menu.map((m) => m.category));
@@ -743,7 +768,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                   ? `Outside ${maxRangeMeters}m range (${formatDistance(geoState.distanceMeters)} away)`
                   : geoState.status === 'checking'
                   ? 'Checking your distance from restaurant...'
-                  : 'Allow GPS to verify 400m dining range'}
+                  : `Allow GPS to verify ${maxRangeMeters}m dining range`}
               </span>
             </span>
             <button
