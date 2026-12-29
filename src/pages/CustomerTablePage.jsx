@@ -9,6 +9,7 @@ import {
   CreditCard,
   ExternalLink,
   MapPin,
+  MessageCircle,
   Minus,
   Phone,
   Plus,
@@ -31,6 +32,11 @@ import {
 import { apiGet, apiPost, formatMoney, getElapsedMinutes, useLiveStream } from '../utils/api';
 import { formatDistance, getBrowserLocation, haversineMeters } from '../utils/geo';
 import { resolveGoogleReviewTarget } from '../utils/reviewUrl';
+import {
+  buildCustomerBillText,
+  buildCustomerBillWaUrl,
+  formatWaPhoneDisplay,
+} from '../utils/customerBill.mjs';
 import { playChime } from '../utils/sound';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -245,6 +251,7 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       const profile = {
         customerId: res.customerId,
         fullName: res.fullName,
+        phone: cleanPhone,
         sessionId: res.sessionId || activeSessionId,
       };
       try {
@@ -480,6 +487,8 @@ export default function CustomerTablePage({ tableCode, navigate }) {
       paymentRef: ref,
       reviewed: state.reviewed,
       reviewRating: state.review?.rating || rating,
+      customerName: checkedInSession?.fullName || '',
+      customerPhone: checkedInSession?.phone || '',
     };
     try {
       await apiPost(`/api/tables/${encodeURIComponent(state.table.code)}/pay`, {
@@ -1395,6 +1404,44 @@ export default function CustomerTablePage({ tableCode, navigate }) {
                         : `CASH / COUNTER REQUESTED · STAFF NOTIFIED`}
                     </div>
                   )}
+
+                  {/* Customer Direct WhatsApp E-Bill Button (pre-targeted to guest's check-in mobile number) */}
+                  {(() => {
+                    const custName =
+                      displayBill.customerName || checkedInSession?.fullName || '';
+                    const custPhone =
+                      displayBill.customerPhone || checkedInSession?.phone || '';
+                    if (!custPhone) return null;
+                    const eBillText = buildCustomerBillText({
+                      restaurantName: settings.restaurant_name,
+                      restaurantAddress: settings.restaurant_address,
+                      tableLabel: state.table.label,
+                      customerName: custName,
+                      customerPhone: custPhone,
+                      orderNumbers: displayBill.orderNumbers || [],
+                      items: displayBill.items || [],
+                      subtotal: displayBill.subtotal || 0,
+                      taxRate: displayBill.taxRate || Number(settings.tax_rate || 5),
+                      taxAmount: displayBill.taxAmount || 0,
+                      totalAmount: displayBill.totalAmount || 0,
+                      paymentStatus: displayBill.paymentStatus,
+                      paymentMethod: displayBill.paymentMethod,
+                      currency,
+                    });
+                    const custWaHref = buildCustomerBillWaUrl(custPhone, eBillText);
+                    if (!custWaHref) return null;
+                    return (
+                      <a
+                        href={custWaHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#1EBE5D]"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Get Bill on WhatsApp ({formatWaPhoneDisplay(custPhone)})
+                      </a>
+                    );
+                  })()}
                 </div>
               </div>
 

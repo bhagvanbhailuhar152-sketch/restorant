@@ -260,9 +260,23 @@ async function run() {
     assert.equal(freshScanAfterPay.data.orders.length, 0);
     assert.equal(freshScanAfterPay.data.bill.hasOrders, false);
 
-    // Owner still sees pending bill confirmation & can confirm it paid
+    // Owner still sees pending bill confirmation & can confirm it paid (with automatic Customer WhatsApp E-Bill)
     const confirmPay = await api('POST', '/api/tables/T08/confirm-payment', {}, ownerToken);
     assert.equal(confirmPay.status, 200);
+    assert.equal(confirmPay.data.customerName, 'Karan Shah');
+    assert.equal(confirmPay.data.customerPhone, '9876543210');
+    assert.ok(confirmPay.data.customerBillWhatsappUrl.startsWith('https://wa.me/919876543210?text='));
+    assert.ok(confirmPay.data.customerBillText.includes('Beef Burger'));
+    assert.ok(confirmPay.data.customerBillText.includes('PAID'));
+
+    // Owner-only customer WhatsApp bill endpoints
+    assert.equal((await api('GET', `/api/owner/customers/${customerId}/bill`)).status, 401);
+    assert.equal((await api('GET', `/api/owner/customers/${customerId}/bill`, undefined, kitchenToken)).status, 403);
+    const custBillRes = await api('POST', `/api/owner/customers/${customerId}/send-bill`, {}, ownerToken);
+    assert.equal(custBillRes.status, 200);
+    assert.ok(custBillRes.data.whatsappUrl.startsWith('https://wa.me/919876543210?text='));
+    assert.equal(custBillRes.data.log.event_type, 'customer_bill');
+    assert.equal(custBillRes.data.log.whatsapp_url, custBillRes.data.whatsappUrl);
 
     // 6b. Placing a new order on T08 AFTER Bill #1 is paid must start a separate Bill #2
     const bill2Order = await api('POST', '/api/orders', {

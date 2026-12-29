@@ -50,6 +50,7 @@ import {
 import { playChime } from '../utils/sound';
 import { downloadDailySalesInvoicePdf } from '../utils/invoicePdf.mjs';
 import { parseLocationInput } from '../utils/locationParser.mjs';
+import { formatWaPhoneDisplay } from '../utils/customerBill.mjs';
 import QrImage, { downloadQrPng } from '../components/QrImage';
 import gustoLogo from '../assets/gusto-logo.jpg';
 
@@ -96,6 +97,8 @@ export default function OwnerDashboardPage({ navigate }) {
   const [locationQuery, setLocationQuery] = useState('');
   const [resolvingLocation, setResolvingLocation] = useState(false);
   const [locationMatches, setLocationMatches] = useState([]);
+  const [readyCustomerBill, setReadyCustomerBill] = useState(null);
+  const [sendingBillId, setSendingBillId] = useState(null);
   const [reviewQrTable, setReviewQrTable] = useState('GENERAL');
   const [copiedReviewUrl, setCopiedReviewUrl] = useState(false);
 
@@ -281,9 +284,51 @@ export default function OwnerDashboardPage({ navigate }) {
   };
 
   const handleConfirmPayment = async (code) => {
-    await apiPost(`/api/tables/${encodeURIComponent(code)}/confirm-payment`, {});
-    await loadAll();
-    showToast(`Payment confirmed for ${code}`);
+    try {
+      const res = await apiPost(`/api/tables/${encodeURIComponent(code)}/confirm-payment`, {});
+      await loadAll();
+      if (res?.customerBillWhatsappUrl) {
+        setReadyCustomerBill({
+          tableCode: code,
+          customerName: res.customerName || 'Guest',
+          customerPhone: res.customerPhone || '',
+          totalAmount: res.totalPaid || 0,
+          billText: res.customerBillText || '',
+          whatsappUrl: res.customerBillWhatsappUrl,
+        });
+        showToast(`Payment confirmed! Sending WhatsApp bill to ${res.customerName || res.customerPhone}.`);
+        window.open(res.customerBillWhatsappUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        showToast(`Payment confirmed for ${code}`);
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not confirm payment');
+    }
+  };
+
+  const handleSendCustomerBill = async (cust) => {
+    if (sendingBillId) return;
+    setSendingBillId(cust.id);
+    try {
+      const res = await apiPost(`/api/owner/customers/${cust.id}/send-bill`, {});
+      await loadAll();
+      setReadyCustomerBill({
+        tableCode: res.tableCode || cust.table_code,
+        customerName: res.customerName || cust.full_name,
+        customerPhone: res.customerPhone || cust.phone,
+        totalAmount: res.totalAmount ?? cust.total_spent,
+        billText: res.billText || '',
+        whatsappUrl: res.whatsappUrl,
+      });
+      showToast(`WhatsApp bill ready for ${cust.full_name} (${formatWaPhoneDisplay(cust.phone)})`);
+      if (res?.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not build customer bill');
+    } finally {
+      setSendingBillId(null);
+    }
   };
 
   const handleAttendWaiter = async (id) => {
@@ -550,6 +595,53 @@ export default function OwnerDashboardPage({ navigate }) {
           ))}
         </div>
       </div>
+
+      {/* Instant Customer WhatsApp Bill Banner (after payment confirm or Send Bill click) */}
+      {readyCustomerBill && (
+        <div className="no-print mt-4 flex flex-col justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 shadow-sm sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-xs">
+              <MessageCircle className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-emerald-900">
+                Customer Bill Ready · {readyCustomerBill.customerName} ({formatWaPhoneDisplay(readyCustomerBill.customerPhone)})
+              </div>
+              <div className="mt-0.5 text-[11px] text-emerald-800">
+                Table {readyCustomerBill.tableCode} · Total {formatMoney(readyCustomerBill.totalAmount, currency)} — Tap below to open directly on customer&apos;s WhatsApp.
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={readyCustomerBill.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#1EBE5D]"
+            >
+              <MessageCircle className="h-3.5 w-3.5" /> Send Bill on WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(readyCustomerBill.billText).catch(() => {});
+                showToast('Customer E-Bill copied!');
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <Copy className="h-3.5 w-3.5" /> Copy
+            </button>
+            <button
+              type="button"
+              onClick={() => setReadyCustomerBill(null)}
+              aria-label="Dismiss customer bill banner"
+              className="rounded-full border border-emerald-200 bg-white p-1.5 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Live Action Alerts: Waiter Calls + Payment Verification */}
       {(pendingWaiterCalls.length > 0 || pendingPaymentTables.length > 0) && (
@@ -870,10 +962,13 @@ export default function OwnerDashboardPage({ navigate }) {
                         </span>
                       )}
                       <a
-                        href={`https://wa.me/${String(settingsForm.owner_whatsapp || '').replace(/[^\d]/g, '')}?text=${encodeURIComponent(log.message_body)}`}
+                        href={
+                          log.whatsapp_url ||
+                          `https://wa.me/${String(settingsForm.owner_whatsapp || '').replace(/[^\d]/g, '')}?text=${encodeURIComponent(log.message_body)}`
+                        }
                         target="_blank"
                         rel="noreferrer"
-                        title="Send this alert on WhatsApp"
+                        title={log.event_type === 'customer_bill' ? 'Send E-Bill to Customer WhatsApp' : 'Send this alert on WhatsApp'}
                         className="rounded-full border border-slate-200 bg-white p-1.5 text-emerald-600 hover:border-emerald-300"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -1774,6 +1869,17 @@ export default function OwnerDashboardPage({ navigate }) {
                               </td>
                               <td className="px-5 py-3.5 text-right">
                                 <div className="inline-flex items-center gap-1.5">
+                                  {c.orders_count > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSendCustomerBill(c)}
+                                      disabled={sendingBillId === c.id}
+                                      className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#1EBE5D] disabled:opacity-60"
+                                    >
+                                      <MessageCircle className="h-3 w-3" />
+                                      {sendingBillId === c.id ? 'Sending...' : 'Send Bill'}
+                                    </button>
+                                  )}
                                   <a
                                     href={`tel:${c.phone}`}
                                     className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-blue-300 hover:text-blue-600"
@@ -1782,12 +1888,12 @@ export default function OwnerDashboardPage({ navigate }) {
                                   </a>
                                   {waDigits && (
                                     <a
-                                      href={`https://wa.me/${waDigits}`}
+                                      href={`https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}`}
                                       target="_blank"
                                       rel="noreferrer"
                                       className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
                                     >
-                                      <MessageCircle className="h-3 w-3" /> WhatsApp
+                                      <MessageCircle className="h-3 w-3" /> Chat
                                     </a>
                                   )}
                                 </div>
@@ -1844,6 +1950,16 @@ export default function OwnerDashboardPage({ navigate }) {
                             })}
                           </span>
                           <div className="flex items-center gap-1.5">
+                            {c.orders_count > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSendCustomerBill(c)}
+                                disabled={sendingBillId === c.id}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#25D366] px-2.5 py-1 font-extrabold text-white shadow-xs hover:bg-[#1EBE5D]"
+                              >
+                                <MessageCircle className="h-3 w-3" /> Bill
+                              </button>
+                            )}
                             <a
                               href={`tel:${c.phone}`}
                               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-700"
@@ -1852,12 +1968,12 @@ export default function OwnerDashboardPage({ navigate }) {
                             </a>
                             {waDigits && (
                               <a
-                                href={`https://wa.me/${waDigits}`}
+                                href={`https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-bold text-emerald-700"
                               >
-                                <MessageCircle className="h-3 w-3" /> WA
+                                <MessageCircle className="h-3 w-3" /> Chat
                               </a>
                             )}
                           </div>

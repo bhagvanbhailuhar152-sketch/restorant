@@ -96,6 +96,7 @@ db.exec(`
     subtitle TEXT NOT NULL,
     amount_text TEXT NOT NULL DEFAULT '',
     message_body TEXT NOT NULL,
+    whatsapp_url TEXT NOT NULL DEFAULT '',
     delivery_status TEXT NOT NULL DEFAULT 'ready',
     created_at TEXT NOT NULL
   );
@@ -134,6 +135,10 @@ if (!reviewCols.includes('reviewer_name')) {
 }
 if (!reviewCols.includes('source')) {
   db.exec("ALTER TABLE reviews ADD COLUMN source TEXT NOT NULL DEFAULT 'table';");
+}
+const waLogCols = db.prepare('PRAGMA table_info(whatsapp_logs)').all().map((c) => c.name);
+if (!waLogCols.includes('whatsapp_url')) {
+  db.exec("ALTER TABLE whatsapp_logs ADD COLUMN whatsapp_url TEXT NOT NULL DEFAULT '';");
 }
 
 db.exec(`

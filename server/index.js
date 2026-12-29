@@ -238,7 +238,15 @@ function buildWaLink(phone, message) {
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
-async function logWhatsAppAlert({ eventType, title, subtitle, amountText = '', messageBody }) {
+async function logWhatsAppAlert({
+  eventType,
+  title,
+  subtitle,
+  amountText = '',
+  messageBody,
+  whatsappUrl = '',
+  extraWebhookPayload = {},
+}) {
   const settings = getAllSettings();
   const webhookUrl = (settings.whatsapp_webhook_url || '').trim();
   let deliveryStatus = 'ready';
@@ -254,7 +262,9 @@ async function logWhatsAppAlert({ eventType, title, subtitle, amountText = '', m
           subtitle,
           amountText,
           messageBody,
+          whatsappUrl,
           ownerPhone: settings.owner_whatsapp,
+          ...extraWebhookPayload,
           timestamp: new Date().toISOString(),
         }),
       });
@@ -267,13 +277,101 @@ async function logWhatsAppAlert({ eventType, title, subtitle, amountText = '', m
   const now = new Date().toISOString();
   const info = db
     .prepare(
-      'INSERT INTO whatsapp_logs (event_type, title, subtitle, amount_text, message_body, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO whatsapp_logs (event_type, title, subtitle, amount_text, message_body, whatsapp_url, delivery_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     )
-    .run(eventType, title, subtitle, amountText, messageBody, deliveryStatus, now);
+    .run(eventType, title, subtitle, amountText, messageBody, whatsappUrl, deliveryStatus, now);
 
   const row = db.prepare('SELECT * FROM whatsapp_logs WHERE id = ?').get(info.lastInsertRowid);
   broadcast('whatsapp_alert', row);
   return row;
+}
+
+function findCustomerForOrders(orderRows = [], fallbackTableCode = '') {
+  const linkedId = orderRows.find((o) => Number(o.customer_id) > 0)?.customer_id;
+  if (linkedId) {
+    const byId = db.prepare('SELECT * FROM customers WHERE id = ?').get(linkedId);
+    if (byId) return byId;
+  }
+  const latestOrder = orderRows[0];
+  if (latestOrder?.table_code && latestOrder?.session_id) {
+    const bySession = db
+      .prepare('SELECT * FROM customers WHERE table_code = ? AND session_id = ? ORDER BY id DESC LIMIT 1')
+      .get(latestOrder.table_code, latestOrder.session_id);
+    if (bySession) return bySession;
+  }
+  if (fallbackTableCode && latestOrder?.session_id) {
+    const byFb = db
+      .prepare('SELECT * FROM customers WHERE table_code = ? AND session_id = ? ORDER BY id DESC LIMIT 1')
+      .get(fallbackTableCode, latestOrder.session_id);
+    if (byFb) return byFb;
+  }
+  return null;
+}
+
+async function buildOrderBillBundle(orderRows = [], tableLabel = '', settings = getAllSettings(), explicitCustomer = null, statusOverride = '', methodOverride = '') {
+  const { buildCustomerBillText, buildCustomerBillWaUrl, normalizeCustomerWaDigits } = await import('../src/utils/customerBill.mjs');
+  const fullOrders = attachItemsToOrders(orderRows);
+  const itemMap = new Map();
+  let subtotal = 0;
+  let taxAmount = 0;
+  let totalAmount = 0;
+  const orderNumbers = [];
+
+  for (const ord of fullOrders) {
+    orderNumbers.push(`#${ord.order_number}`);
+    subtotal += Number(ord.subtotal || 0);
+    taxAmount += Number(ord.tax_amount || 0);
+    totalAmount += Number(ord.total_amount || 0);
+    for (const it of ord.items || []) {
+      const key = `${it.item_name}__${it.unit_price}`;
+      const existing = itemMap.get(key);
+      if (existing) {
+        existing.quantity += Number(it.quantity || 0);
+        existing.line_total += Number(it.line_total || 0);
+      } else {
+        itemMap.set(key, {
+          item_name: it.item_name,
+          quantity: Number(it.quantity || 0),
+          line_total: Number(it.line_total || 0),
+        });
+      }
+    }
+  }
+
+  const customer = explicitCustomer || findCustomerForOrders(orderRows, fullOrders[0]?.table_code || '');
+  const latest = fullOrders[0] || {};
+  const paymentStatus = statusOverride || (fullOrders.length && fullOrders.every((o) => o.payment_status === 'paid') ? 'paid' : latest.payment_status || 'unpaid');
+  const paymentMethod = methodOverride || latest.payment_method || '';
+  const billText = buildCustomerBillText({
+    restaurantName: settings.restaurant_name || 'Gusto Fine Dining & Bistro',
+    restaurantAddress: settings.restaurant_address || '',
+    tableLabel: tableLabel || latest.table_code || '',
+    customerName: customer?.full_name || '',
+    customerPhone: customer?.phone || '',
+    orderNumbers,
+    items: Array.from(itemMap.values()),
+    subtotal,
+    taxRate: Number(settings.tax_rate || 5),
+    taxAmount,
+    totalAmount,
+    paymentStatus,
+    paymentMethod,
+    currency: settings.currency || 'Rs',
+  });
+  const whatsappUrl = customer?.phone ? buildCustomerBillWaUrl(customer.phone, billText) : '';
+  return {
+    customer,
+    customerWaDigits: customer?.phone ? normalizeCustomerWaDigits(customer.phone) : '',
+    orderNumbers,
+    items: Array.from(itemMap.values()),
+    subtotal,
+    taxAmount,
+    totalAmount,
+    paymentStatus,
+    paymentMethod,
+    billText,
+    whatsappUrl,
+  };
 }
 
 function computeDailySalesData() {
@@ -1278,15 +1376,52 @@ app.post('/api/tables/:code/pay', async (req, res) => {
   broadcast('payment_updated', { tableCode: code, method, status: nextStatus });
   broadcast('table_updated', { code });
 
+  const billBundle = await buildOrderBillBundle(
+    sessionOrders,
+    table.label,
+    settings,
+    null,
+    nextStatus,
+    method
+  );
+
   await logWhatsAppAlert({
     eventType: 'payment',
     title: `${method === 'online' ? 'Online UPI Payment' : method === 'cash' ? 'Cash Payment' : 'Counter Pay'} · ${table.label}`,
     subtitle: ref ? `Ref: ${ref}` : method === 'online' ? 'Awaiting owner verification' : 'Staff notified to collect',
     amountText: formatMoney(totalBill, currency),
     messageBody: `💳 *Payment Update (${table.label})*\nMethod: ${method.toUpperCase()}\nAmount: ${formatMoney(totalBill, currency)}${ref ? `\nRef: ${ref}` : ''}`,
+    whatsappUrl: buildWaLink(
+      settings.owner_whatsapp,
+      `💳 *Payment Update (${table.label})*\nMethod: ${method.toUpperCase()}\nAmount: ${formatMoney(totalBill, currency)}${ref ? `\nRef: ${ref}` : ''}`
+    ),
   });
 
-  res.json({ ok: true, method, status: nextStatus, totalBill, nextSessionId: nextSession });
+  if (billBundle.customer && billBundle.whatsappUrl) {
+    await logWhatsAppAlert({
+      eventType: 'customer_bill',
+      title: `Customer E-Bill · ${billBundle.customer.full_name} (${table.label})`,
+      subtitle: `WhatsApp ready → +${billBundle.customerWaDigits}`,
+      amountText: formatMoney(totalBill, currency),
+      messageBody: billBundle.billText,
+      whatsappUrl: billBundle.whatsappUrl,
+      extraWebhookPayload: {
+        recipientType: 'customer',
+        customerName: billBundle.customer.full_name,
+        customerPhone: billBundle.customerWaDigits,
+        tableCode: code,
+      },
+    });
+  }
+
+  res.json({
+    ok: true,
+    method,
+    status: nextStatus,
+    totalBill,
+    nextSessionId: nextSession,
+    customerBillAvailable: Boolean(billBundle.whatsappUrl),
+  });
 });
 
 app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, res) => {
@@ -1302,9 +1437,11 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     )
     .all(code);
 
+  let settledOrders = [];
   let totalPaid = 0;
   let shouldRotateSession = false;
   if (pendingApproval.length > 0) {
+    settledOrders = pendingApproval;
     totalPaid = pendingApproval.reduce((s, o) => s + Number(o.total_amount || 0), 0);
     shouldRotateSession = pendingApproval.some((o) => o.session_id === table.active_session_id);
     db.prepare(
@@ -1314,6 +1451,7 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     const unpaid = db
       .prepare("SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND status != 'cancelled' AND payment_status != 'paid'")
       .all(code, table.active_session_id);
+    settledOrders = unpaid;
     totalPaid = unpaid.reduce((s, o) => s + Number(o.total_amount || 0), 0);
     shouldRotateSession = unpaid.length > 0;
     db.prepare(
@@ -1331,8 +1469,15 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
   broadcast('payment_updated', { tableCode: code, status: 'paid' });
   broadcast('table_updated', { code });
 
+  const settings = getAllSettings();
+  const currency = settings.currency || 'Rs';
+  const resolvedMethod = method || settledOrders[0]?.payment_method || 'cash';
+  const billBundle =
+    settledOrders.length > 0
+      ? await buildOrderBillBundle(settledOrders, table.label, settings, null, 'paid', resolvedMethod)
+      : null;
+
   if (totalPaid > 0) {
-    const currency = getAllSettings().currency || 'Rs';
     await logWhatsAppAlert({
       eventType: 'payment',
       title: `Payment confirmed · ${table.label}`,
@@ -1342,7 +1487,31 @@ app.post('/api/tables/:code/confirm-payment', requireRole('owner'), async (req, 
     });
   }
 
-  res.json({ ok: true, totalPaid });
+  if (billBundle?.customer && billBundle?.whatsappUrl) {
+    await logWhatsAppAlert({
+      eventType: 'customer_bill',
+      title: `Customer E-Bill · ${billBundle.customer.full_name} (${table.label})`,
+      subtitle: `PAID → +${billBundle.customerWaDigits}`,
+      amountText: formatMoney(totalPaid, currency),
+      messageBody: billBundle.billText,
+      whatsappUrl: billBundle.whatsappUrl,
+      extraWebhookPayload: {
+        recipientType: 'customer',
+        customerName: billBundle.customer.full_name,
+        customerPhone: billBundle.customerWaDigits,
+        tableCode: code,
+      },
+    });
+  }
+
+  res.json({
+    ok: true,
+    totalPaid,
+    customerName: billBundle?.customer?.full_name || '',
+    customerPhone: billBundle?.customer?.phone || '',
+    customerBillText: billBundle?.billText || '',
+    customerBillWhatsappUrl: billBundle?.whatsappUrl || '',
+  });
 });
 
 // --- Reviews Endpoints ---
@@ -1650,6 +1819,103 @@ app.post('/api/owner/customers/import', requireRole('owner'), (req, res) => {
   }
 
   res.json({ ok: true, imported, retentionDays: CUSTOMER_RETENTION_DAYS });
+});
+
+app.get('/api/owner/customers/:id/bill', requireRole('owner'), async (req, res) => {
+  const id = Number(req.params.id);
+  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+  if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+  let custOrders = db
+    .prepare("SELECT * FROM orders WHERE customer_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
+    .all(customer.id);
+  if (custOrders.length === 0) {
+    custOrders = db
+      .prepare(
+        "SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND customer_id IS NULL AND status != 'cancelled' ORDER BY created_at DESC"
+      )
+      .all(customer.table_code, customer.session_id);
+  }
+  if (custOrders.length === 0) {
+    return res.status(400).json({ error: 'No orders found for this customer yet.' });
+  }
+
+  const settings = getAllSettings();
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(customer.table_code);
+  const billBundle = await buildOrderBillBundle(
+    custOrders,
+    table?.label || customer.table_code,
+    settings,
+    customer
+  );
+
+  res.json({
+    customerId: customer.id,
+    customerName: customer.full_name,
+    customerPhone: customer.phone,
+    tableCode: customer.table_code,
+    totalAmount: billBundle.totalAmount,
+    paymentStatus: billBundle.paymentStatus,
+    billText: billBundle.billText,
+    whatsappUrl: billBundle.whatsappUrl,
+  });
+});
+
+app.post('/api/owner/customers/:id/send-bill', requireRole('owner'), async (req, res) => {
+  const id = Number(req.params.id);
+  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+  if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+  let custOrders = db
+    .prepare("SELECT * FROM orders WHERE customer_id = ? AND status != 'cancelled' ORDER BY created_at DESC")
+    .all(customer.id);
+  if (custOrders.length === 0) {
+    custOrders = db
+      .prepare(
+        "SELECT * FROM orders WHERE table_code = ? AND session_id = ? AND customer_id IS NULL AND status != 'cancelled' ORDER BY created_at DESC"
+      )
+      .all(customer.table_code, customer.session_id);
+  }
+  if (custOrders.length === 0) {
+    return res.status(400).json({ error: 'No orders found for this customer yet.' });
+  }
+
+  const settings = getAllSettings();
+  const currency = settings.currency || 'Rs';
+  const table = db.prepare('SELECT * FROM dining_tables WHERE code = ?').get(customer.table_code);
+  const billBundle = await buildOrderBillBundle(
+    custOrders,
+    table?.label || customer.table_code,
+    settings,
+    customer
+  );
+
+  const log = await logWhatsAppAlert({
+    eventType: 'customer_bill',
+    title: `Customer E-Bill · ${customer.full_name} (${table?.label || customer.table_code})`,
+    subtitle: `Sent to +${billBundle.customerWaDigits}`,
+    amountText: formatMoney(billBundle.totalAmount, currency),
+    messageBody: billBundle.billText,
+    whatsappUrl: billBundle.whatsappUrl,
+    extraWebhookPayload: {
+      recipientType: 'customer',
+      customerName: customer.full_name,
+      customerPhone: billBundle.customerWaDigits,
+      tableCode: customer.table_code,
+    },
+  });
+
+  res.json({
+    ok: true,
+    log,
+    customerId: customer.id,
+    customerName: customer.full_name,
+    customerPhone: customer.phone,
+    tableCode: customer.table_code,
+    totalAmount: billBundle.totalAmount,
+    billText: billBundle.billText,
+    whatsappUrl: billBundle.whatsappUrl,
+  });
 });
 
 app.post('/api/owner/send-daily-report', requireRole('owner'), async (_req, res) => {

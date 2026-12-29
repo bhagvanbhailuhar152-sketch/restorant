@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import { haversineMeters } from './geo';
 import { parseLocationInput } from './locationParser.mjs';
+import { buildCustomerBillText, buildCustomerBillWaUrl, normalizeCustomerWaDigits } from './customerBill.mjs';
 
 const STORAGE_KEY = 'smartqr_restaurant_state_v1';
 const CHANNEL_NAME = 'smartqr_restaurant_events';
@@ -724,9 +725,66 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
       if (shouldRotate) {
         table.active_session_id = randId();
       }
+      const totalPaid = targets.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+      const custId = targets.find((o) => Number(o.customer_id) > 0)?.customer_id;
+      const cust =
+        (custId ? st.customers.find((c) => c.id === custId) : null) ||
+        st.customers.find((c) => c.table_code === code && targets[0] && c.session_id === targets[0].session_id);
+      let customerBillText = '';
+      let customerBillWhatsappUrl = '';
+      if (cust && targets.length > 0) {
+        const itemMap = new Map();
+        targets.forEach((ord) =>
+          (ord.items || []).forEach((it) => {
+            const k = `${it.item_name}__${it.unit_price}`;
+            const cur = itemMap.get(k);
+            if (cur) {
+              cur.quantity += Number(it.quantity || 0);
+              cur.line_total += Number(it.line_total || 0);
+            } else {
+              itemMap.set(k, { item_name: it.item_name, quantity: Number(it.quantity || 0), line_total: Number(it.line_total || 0) });
+            }
+          })
+        );
+        customerBillText = buildCustomerBillText({
+          restaurantName: st.settings.restaurant_name,
+          restaurantAddress: st.settings.restaurant_address,
+          tableLabel: table.label,
+          customerName: cust.full_name,
+          customerPhone: cust.phone,
+          orderNumbers: targets.map((o) => `#${o.order_number}`),
+          items: Array.from(itemMap.values()),
+          subtotal: targets.reduce((s, o) => s + Number(o.subtotal || 0), 0),
+          taxRate: Number(st.settings.tax_rate || 5),
+          taxAmount: targets.reduce((s, o) => s + Number(o.tax_amount || 0), 0),
+          totalAmount: totalPaid,
+          paymentStatus: 'paid',
+          paymentMethod: targets[0]?.payment_method || 'cash',
+          currency: st.settings.currency || 'Rs',
+        });
+        customerBillWhatsappUrl = buildCustomerBillWaUrl(cust.phone, customerBillText);
+        st.whatsapp_logs.unshift({
+          id: st.seq.waId++,
+          event_type: 'customer_bill',
+          title: `Customer E-Bill · ${cust.full_name} (${table.label})`,
+          subtitle: `PAID → +${normalizeCustomerWaDigits(cust.phone)}`,
+          amount_text: formatMoney(totalPaid, st.settings.currency),
+          message_body: customerBillText,
+          whatsapp_url: customerBillWhatsappUrl,
+          delivery_status: 'ready',
+          created_at: now,
+        });
+      }
       saveState(st);
       emitStaticEvent('payment_updated', { tableCode: code, status: 'paid' });
-      return { ok: true };
+      return {
+        ok: true,
+        totalPaid,
+        customerName: cust?.full_name || '',
+        customerPhone: cust?.phone || '',
+        customerBillText,
+        customerBillWhatsappUrl,
+      };
     }
   }
 
@@ -1208,6 +1266,81 @@ export async function handleStaticRequest(method, rawUrl, body = {}, headers = {
     }
     saveState(st);
     return { ok: true, imported, retentionDays: 180 };
+  }
+
+  const custBillMatch = pathname.match(/^\/api\/owner\/customers\/(\d+)\/(bill|send-bill)$/);
+  if (custBillMatch) {
+    assertRole('owner', headers, st);
+    const custId = Number(custBillMatch[1]);
+    const cust = st.customers.find((c) => c.id === custId);
+    if (!cust) {
+      const err = new Error('Customer not found.');
+      err.status = 404;
+      throw err;
+    }
+    let custOrders = st.orders.filter((o) => o.customer_id === cust.id && o.status !== 'cancelled');
+    if (custOrders.length === 0) {
+      custOrders = st.orders.filter(
+        (o) => o.table_code === cust.table_code && o.session_id === cust.session_id && !o.customer_id && o.status !== 'cancelled'
+      );
+    }
+    if (custOrders.length === 0) {
+      const err = new Error('No orders found for this customer yet.');
+      err.status = 400;
+      throw err;
+    }
+    const table = st.tables.find((t) => t.code === cust.table_code);
+    const itemMap = new Map();
+    custOrders.forEach((ord) =>
+      (ord.items || []).forEach((it) => {
+        const k = `${it.item_name}__${it.unit_price}`;
+        const cur = itemMap.get(k);
+        if (cur) {
+          cur.quantity += Number(it.quantity || 0);
+          cur.line_total += Number(it.line_total || 0);
+        } else {
+          itemMap.set(k, { item_name: it.item_name, quantity: Number(it.quantity || 0), line_total: Number(it.line_total || 0) });
+        }
+      })
+    );
+    const totalAmount = custOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const latest = custOrders[0] || {};
+    const allPaid = custOrders.every((o) => o.payment_status === 'paid');
+    const billText = buildCustomerBillText({
+      restaurantName: st.settings.restaurant_name,
+      restaurantAddress: st.settings.restaurant_address,
+      tableLabel: table?.label || cust.table_code,
+      customerName: cust.full_name,
+      customerPhone: cust.phone,
+      orderNumbers: custOrders.map((o) => `#${o.order_number}`),
+      items: Array.from(itemMap.values()),
+      subtotal: custOrders.reduce((s, o) => s + Number(o.subtotal || 0), 0),
+      taxRate: Number(st.settings.tax_rate || 5),
+      taxAmount: custOrders.reduce((s, o) => s + Number(o.tax_amount || 0), 0),
+      totalAmount,
+      paymentStatus: allPaid ? 'paid' : latest.payment_status || 'unpaid',
+      paymentMethod: latest.payment_method || '',
+      currency: st.settings.currency || 'Rs',
+    });
+    const whatsappUrl = buildCustomerBillWaUrl(cust.phone, billText);
+    if (custBillMatch[2] === 'send-bill' && method === 'POST') {
+      const log = {
+        id: st.seq.waId++,
+        event_type: 'customer_bill',
+        title: `Customer E-Bill · ${cust.full_name} (${table?.label || cust.table_code})`,
+        subtitle: `Sent to +${normalizeCustomerWaDigits(cust.phone)}`,
+        amount_text: formatMoney(totalAmount, st.settings.currency),
+        message_body: billText,
+        whatsapp_url: whatsappUrl,
+        delivery_status: 'ready',
+        created_at: new Date().toISOString(),
+      };
+      st.whatsapp_logs.unshift(log);
+      saveState(st);
+      emitStaticEvent('whatsapp_alert', log);
+      return { ok: true, log, customerId: cust.id, customerName: cust.full_name, customerPhone: cust.phone, tableCode: cust.table_code, totalAmount, billText, whatsappUrl };
+    }
+    return { customerId: cust.id, customerName: cust.full_name, customerPhone: cust.phone, tableCode: cust.table_code, totalAmount, billText, whatsappUrl };
   }
 
   if (pathname === '/api/owner/send-daily-report' && method === 'POST') {
